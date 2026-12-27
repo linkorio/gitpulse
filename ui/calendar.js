@@ -1,5 +1,6 @@
 'use strict';
-(()=>{
+function mountCalendar(container){
+  if(!container.querySelector('input[type=date]'))return;
   const dialog=document.createElement('dialog');
   dialog.className='date-dialog';
   dialog.setAttribute('aria-labelledby','dateHeading');
@@ -13,7 +14,7 @@
     <div class="weekdays" aria-hidden="true"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div>
     <div class="date-days"></div>
     <div class="bar date-footer"><small>UTC</small><button type="button">Сегодня</button></div>`;
-  document.body.append(dialog);
+  container.append(dialog);
   const [close,prev,next,now]=dialog.querySelectorAll('button');
   const [month,year]=dialog.querySelectorAll('select');
   const days=dialog.querySelector('.date-days');
@@ -105,7 +106,7 @@
     dialog.showModal();
     draw(field.value?Date.parse(field.value):last,true);
   }
-  for(const field of document.querySelectorAll('input[type=date]')){
+  for(const field of container.querySelectorAll('input[type=date]')){
     const title=field.id==='from'?'Начало периода':'Конец периода';
     const wrapper=document.createElement('span');
     wrapper.className='date-field';
@@ -125,4 +126,4 @@
       }
     };
   }
-})();
+}

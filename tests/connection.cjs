@@ -9,7 +9,7 @@ async function check(desktop){
   const sessionStorage={
     getItem:()=>JSON.stringify(saved),
     setItem:(_,value)=>{saved=JSON.parse(value)},
-    removeItem:()=>{saved=null}
+    removeItem:key=>{if(key==='gitpulse-connection')saved=null}
   };
   const core={async invoke(name,args){
     if(name==='connection_settings')return saved;

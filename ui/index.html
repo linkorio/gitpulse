@@ -9,7 +9,10 @@
 <script defer src="/groups.js"></script>
 <link rel="stylesheet" href="/style.css">
 <script defer src="/team.js"></script>
+<script defer src="/activity.js"></script>
+<script defer src="/app.js"></script>
 <script defer src="/calendar.js"></script>
+<script defer src="/navigation.js"></script>
 </head>
 <body class="team">
 <div class="ambient" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -24,7 +27,23 @@
 </div></header>
 <main class="wrap">
 <section class="heading"><div><h1 id="heading">Итоги команды</h1><small id="status" role="status"></small></div>
-<div class="tools"><button data-icon="download" id="export" disabled>CSV</button><button data-icon="refresh" id="refresh" class="primary">Обновить</button></div></section>
+<div class="tools"><button id="editTeam" aria-haspopup="dialog" hidden>Состав команды</button><button data-icon="download" id="export" disabled>CSV</button><button data-icon="refresh" id="refresh" class="primary">Обновить</button></div></section>
+<dialog id="rosterDialog" aria-labelledby="rosterTitle">
+  <form id="rosterForm" autocomplete="off">
+    <div class="bar"><h2 id="rosterTitle">Состав команды</h2><button type="button" id="cancelRoster" aria-label="Закрыть">×</button></div>
+    <small>Логин GitLab нужен для учёта MR, почта автора — для коммитов. Несколько адресов укажите через запятую.</small>
+    <div id="rosterRows"></div>
+    <button type="button" id="addMember">+ Добавить участника</button>
+    <small>Состав действует до смены подключения или конца сеанса. Он заменяет список из файла для этого отчёта. Файл останется без изменений.</small>
+    <div id="rosterError" role="alert" hidden></div>
+    <div class="tools"><button type="button" id="resetRoster">Сбросить состав</button><button class="primary" type="submit">Применить</button></div>
+  </form>
+</dialog>
+<template id="memberRow"><div class="member-row">
+  <label>Логин GitLab<input type="text" required placeholder="alex" spellcheck="false"></label>
+  <label>Почта для коммитов<input type="email" multiple required placeholder="alex@example.com" spellcheck="false"></label>
+  <button type="button" aria-label="Удалить участника" title="Удалить участника">×</button>
+</div></template>
 <div class="selectors">
 <nav class="segments" aria-label="Отчёт"><button id="annual" aria-current="true">Итоги года</button><button id="monitor">Мониторинг</button></nav>
 <label id="yearBox">Год<select id="year"></select></label>
@@ -35,6 +54,9 @@
 <label id="autoBox" hidden>Автообновление<select id="auto"><option value="0">Вручную</option><option value="15">15 минут</option><option value="60">Каждый час</option></select></label>
 </div>
 <p id="error" role="alert" hidden></p>
+<article id="setupTeam" hidden><h2>Кого включить в отчёт?</h2>
+<p>Добавьте логины и почтовые адреса участников. Для профиля и обзора проекта состав команды не нужен.</p>
+<button id="createRoster" class="primary" aria-haspopup="dialog">Настроить команду</button></article>
 <p id="exportStatus" role="status" hidden></p>
 <section id="report" hidden>
 <div id="grid"></div>

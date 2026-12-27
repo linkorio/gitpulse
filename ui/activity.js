@@ -1,10 +1,12 @@
 'use strict';
-const $=id=>document.getElementById(id);
+function mountProfile($,view){
 const labels=['Коммиты','Создал MR','Слил MR','Закрыл без слияния'];
 const iso=d=>d.toISOString().slice(0,10);
 const today=iso(new Date());
 const dayMs=86400000;
-const fmt=(date,options)=>date.toLocaleDateString('ru-RU',{...options,timeZone:'UTC'});
+const dayLabel=new Intl.DateTimeFormat('ru-RU',{dateStyle:'long',timeZone:'UTC'});
+const monthLabel=new Intl.DateTimeFormat('ru-RU',{month:'short',timeZone:'UTC'});
+const monthYear=new Intl.DateTimeFormat('ru-RU',{month:'long',year:'numeric',timeZone:'UTC'});
 const sum=arr=>arr.reduce((a,b)=>a+b,0);
 const empty=()=>[0,0,0,0];
 let response, start, end;
@@ -31,7 +33,7 @@ function value(counts,i){
   return i===0 && !response.hasEmail?'—':counts[i];
 }
 function detailsFor(date,counts){
-  return fmt(date,{dateStyle:'long'})+' · '+labels.map((label,i)=>label+': '+value(counts,i)).join(' · ');
+  return dayLabel.format(date)+' · '+labels.map((label,i)=>label+': '+value(counts,i)).join(' · ');
 }
 function paint(){
   const filter=Number($('kind').value);
@@ -55,7 +57,7 @@ function paint(){
       weeks.append(column);
     }
     if(d.getUTCDate()===1 || (t===start && end-start<32*dayMs)){
-      column.firstChild.textContent=fmt(d,{month:'short'}).replace('.','');
+      column.firstChild.textContent=monthLabel.format(d).replace('.','');
     }
     const n=filter<0?sum(counts):counts[filter];
     total+=n;
@@ -73,7 +75,7 @@ function paint(){
       selected.classList.add('chosen');
       selected.setAttribute('aria-pressed','true');
       const detail=$('day');
-      detail.replaceChildren(cell('strong',fmt(d,{dateStyle:'long'})));
+      detail.replaceChildren(cell('strong',dayLabel.format(d)));
       counts.forEach((v,i)=>{
         const stat=cell('span',labels[i],'day-stat tone'+i);
         stat.append(cell('b',value(counts,i)));
@@ -95,49 +97,78 @@ function paint(){
   $('rows').replaceChildren();
   for(const [month,counts] of [...months].reverse()){
     const tr=cell('tr','');
-    tr.append(cell('td',fmt(new Date(month+'-01'),{month:'long',year:'numeric'})));
+    tr.append(cell('td',monthYear.format(new Date(month+'-01'))));
     counts.forEach((_,i)=>tr.append(cell('td',value(counts,i))));
     $('rows').append(tr);
   }
 }
 $('kind').onchange=paint;
+const group=$('profileGroup'),project=$('profileProject');
+let catalog,request=0,controller;
+async function profileRequest(method,query,signal){
+  if(window.__TAURI__)return window.__TAURI__.core.invoke(method,query?{query}:{});
+  const r=await gitLabFetch('/api/'+method+(query?'?'+query:''),{signal});
+  const result=await r.json();
+  if(!r.ok)throw Error(result.error);
+  return result;
+}
+group.onchange=()=>{
+  projectGroups.populate(catalog,group.value,project,'',true);
+  $('apply').disabled=false;
+};
+project.onchange=()=>{$('apply').disabled=false};
 async function load(e){
   e?.preventDefault();
   if($('apply').disabled)return;
+  const id=++request;
+  controller?.abort();
+  controller=new AbortController();
+  const {signal}=controller;
   const from=$('from').value,to=$('to').value;
   const params=new URLSearchParams({from,to,user:$('login').value.trim(),email:$('email').value.trim()});
   $('results').hidden=true;
   $('error').hidden=true;
-  $('status').textContent='Собираем историю проекта…';
+  $('status').textContent='Собираем активность…';
+  $('project').textContent='';
   $('apply').disabled=true;
   try{
     if(from>to || Date.parse(to)-Date.parse(from)>365*dayMs)throw Error('Выберите период от 1 до 366 дней');
-    const query=params.toString();
-    if(window.__TAURI__)response=await window.__TAURI__.core.invoke('activity',{query});
-    else{
-      const r=await gitLabFetch('/api/activity?'+query);
-      response=await r.json();
-      if(!r.ok)throw Error(response.error);
+    if(!catalog){
+      const result=await view.catalog(()=>profileRequest('projects','',signal));
+      if(id!==request)return;
+      catalog=result.projects;
+      projectGroups.configure(catalog,group,'');
+      projectGroups.populate(catalog,'',project,'',true);
     }
+    if(group.value)params.set('group',group.value);
+    if(project.value)params.set('project',project.value);
+    const result=await profileRequest('activity',params.toString(),signal);
+    if(id!==request)return;
+    response=result;
     start=Date.parse(from);end=Date.parse(to);
     $('connection').textContent=response.demo?'Демо · Подключить GitLab':'GitLab';
-    $('project').textContent=response.project;
+    $('project').textContent=response.project+(params.has('project')?'':' · '+response.projectCount);
     $('status').textContent='@'+response.user+' · '+from+' — '+to+' · UTC';
     $('kind').value='-1';
     $('kind').options[1].disabled=!response.hasEmail;
+    const warnings=[];
+    if(response.skipped?.length)warnings.push('Неполный отчёт. Исключены проекты: '+response.skipped.join(' / '));
     if(!response.hasEmail){
-      $('error').textContent='Email автора недоступен. Укажите его в фильтре для подсчёта коммитов. Календарь пока учитывает только MR.';
-      $('error').hidden=false;
+      warnings.push('Email автора недоступен. Укажите его в фильтре для подсчёта коммитов. Календарь пока учитывает только MR.');
       $('advanced').open=true;
     }
+    $('error').textContent=warnings.join(' ');
+    $('error').hidden=!warnings.length;
     paint();
     $('results').hidden=false;
   }catch(err){
+    if(id!==request)return;
     $('status').textContent='Не удалось загрузить статистику';
     $('error').textContent=err.message||String(err);
     $('error').hidden=false;
-  }finally{$('apply').disabled=false}
+  }finally{if(id===request)$('apply').disabled=false}
 }
 $('filters').onsubmit=load;
 preset();
 load();
+}

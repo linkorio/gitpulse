@@ -286,6 +286,8 @@ select optgroup option {font-weight:400}
 #filters label {min-width:0; color:var(--muted); font-size:13px}
 #filters input,#filters select {width:100%; margin-top:5px}
 #advanced {grid-column:1/-1}
+.profile-scope {grid-column:1/-1; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:inherit}
+@media(max-width:550px){.profile-scope {grid-template-columns:1fr}}
 summary {width:fit-content}
 #advanced label {display:block; margin-top:10px}
 #error {background:color-mix(in srgb,var(--red) 12%,var(--panel)); padding:15px 20px; margin-bottom:18px; overflow-wrap:anywhere}
@@ -564,3 +566,17 @@ button:not(.square,nav button,.date-dialog button,.date-trigger):enabled:active 
 .gitlab-settings .tools {justify-content:flex-end; flex-wrap:wrap}
 .gitlab-settings [role=alert]:empty,.gitlab-settings [hidden] {display:none}
 .gitlab-settings [role=alert] {font-size:14px; color:var(--text)}
+#rosterDialog {width:min(640px,94%); max-height:90dvh}
+#rosterForm,#rosterRows {display:grid; gap:14px}
+#rosterForm .bar {justify-content:space-between}
+#rosterForm h2 {margin:0}
+#rosterForm .tools {justify-content:flex-end; flex-wrap:wrap}
+#addMember {justify-self:start}
+.member-row {display:grid; grid-template-columns:1fr 1.8fr auto; gap:10px; align-items:end}
+.member-row label {font-size:13px; min-width:0}
+.member-row input[type] {width:100%; margin:5px 0 0}
+@media(max-width:550px){
+  .member-row {grid-template-columns:1fr auto}
+  .member-row label:nth-child(2) {grid-column:1/-1; grid-row:2}
+  .heading .tools {flex-wrap:wrap}
+}

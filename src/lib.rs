@@ -2,7 +2,7 @@ mod activity;
 mod projects;
 pub use projects::{projects, snapshot};
 mod team;
-pub use team::{team, team_from_file};
+pub use team::{team, team_from_file, team_report};
 mod gitlab;
 pub use activity::activity;
 pub use gitlab::Source;

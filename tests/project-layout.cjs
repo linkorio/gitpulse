@@ -21,10 +21,11 @@ function element(){
     closest(){return this}, matches(){return true}
   };
 }
-function openProject(){
+async function openProject(){
   const nodes={};
   const get=id=>nodes[id]??=element();
   const grid=get('grid');
+  get('projectSelect').value='1';
   Object.assign(grid,{
     setPointerCapture:noop, hasPointerCapture:()=>false, contains:card=>grid.children.includes(card)
   });
@@ -39,13 +40,14 @@ function openProject(){
   const context=vm.createContext({
     document,localStorage,innerWidth:1000,innerHeight:800,
     clearTimeout:noop,setTimeout:noop,cancelAnimationFrame:noop,requestAnimationFrame:fn=>events.frame=fn,
-    window:{addEventListener:noop,__TAURI__:{core:{invoke:()=>new Promise(noop)}}}
+    window:{addEventListener:noop,__TAURI__:{core:{invoke:async()=>({projectId:1,demo:true,mrs:[],issues:[],pipes:[]})}}}
   });
   script.runInContext(context);
-  vm.runInContext('data={demo:true,mrs:[],issues:[],pipes:[]};render()',context);
+  await vm.runInContext('mountProject(document.getElementById,{active:true})',context);
   return {grid,get,events,body:document.body,order:()=>grid.children.map(card=>card.dataset.widget)};
 }
-const {grid,get,events,body,order}=openProject();
+(async()=>{
+const {grid,get,events,body,order}=await openProject();
 assert.deepEqual(order(),['rate','history','pipes']);
 const pointer={isPrimary:true,button:0,pointerId:1,clientX:222,clientY:120};
 const start=()=>grid.onpointerdown({...pointer,target:grid.children[0].grip});
@@ -66,7 +68,7 @@ start();
 drop();
 assert.equal(body.children[1].removed,true);
 assert.deepEqual(order(),['pipes','history','rate']);
-assert.deepEqual(openProject().order(),order());
+assert.deepEqual((await openProject()).order(),order());
 grid.onkeydown({target:grid.children[0].grip,key:'ArrowRight',preventDefault:noop});
 assert.deepEqual(order(),['history','pipes','rate']);
 get('edit').onclick();
@@ -76,8 +78,9 @@ assert.equal(get('saveLayout').disabled,true);
 checks[1].checked=true;
 checks[1].onchange();
 get('form').onsubmit({preventDefault:noop});
-assert.deepEqual(openProject().order(),['pipes']);
+assert.deepEqual((await openProject()).order(),['pipes']);
 assert.equal(JSON.parse(saved.get('gitpulse-layout')).interval,0);
 assert.equal(JSON.parse(saved.get('gitpulse-v1')).boards.length,2);
 saved.set('gitpulse-layout','invalid');
-assert.equal(openProject().order().length,7);
+assert.equal((await openProject()).order().length,7);
+})();

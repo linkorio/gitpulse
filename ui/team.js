@@ -1,4 +1,5 @@
 'use strict';
+function mountTeam($,view){
 const DAY=86400000;
 const iso=t=>new Date(t).toISOString().slice(0,10);
 const today=()=>iso(Date.now());
@@ -46,7 +47,6 @@ function aggregate(data,period,scope,group=''){
   return {projects,rows,overall,before,trend};
 }
 
-const $=id=>document.getElementById(id);
 function el(tag,text='',cls=''){
   const node=document.createElement(tag);
   node.textContent=text;
@@ -146,17 +146,86 @@ function render(){
 function schedule(){
   clearTimeout(scheduled);
   const minutes=Number($('auto').value);
-  if(monitoring&&minutes)scheduled=setTimeout(()=>{
+  if(view.active&&monitoring&&minutes)scheduled=setTimeout(()=>{
     refresh();
   },minutes*60000);
 }
+const rosterKey='gitpulse-roster';
+const reports=new Map();
+function rosterConfig(rows){
+  const members=Object.create(null),used=new Set();
+  for(const [name,list] of rows){
+    const login=name.trim().replace(/^@/,'').toLowerCase();
+    if(!/^[a-z0-9._-]+$/.test(login))throw Error('Проверьте логин GitLab.');
+    if(members[login])throw Error('Логин повторяется. Укажите все адреса в одной строке.');
+    const emails=list.split(',').map(s=>s.trim().toLowerCase());
+    for(const email of emails){
+      if(!email.includes('@'))throw Error('Укажите почту для каждого участника.');
+      if(used.has(email))throw Error('Один адрес почты указан несколько раз.');
+      used.add(email);
+    }
+    members[login]=emails;
+  }
+  if(!Object.keys(members).length)throw Error('Добавьте хотя бы одного участника.');
+  return {members};
+}
+function addMember(name='',emails=[]){
+  const row=$('memberRow').content.firstElementChild.cloneNode(true);
+  const [login,mail]=row.querySelectorAll('input');
+  login.value=name;
+  mail.value=emails.join(', ');
+  row.querySelector('button').onclick=()=>{
+    row.remove();
+    if(!$('rosterRows').childElementCount)addMember();
+  };
+  $('rosterRows').append(row);
+  return login;
+}
+function currentRoster(){
+  try{return JSON.parse(sessionStorage.getItem(rosterKey))}
+  catch{return null}
+}
+$('editTeam').onclick=$('createRoster').onclick=()=>{
+  const roster=currentRoster();
+  $('rosterRows').replaceChildren();
+  $('rosterError').hidden=true;
+  $('resetRoster').hidden=!roster;
+  if(roster)for(const [login,emails] of Object.entries(roster.members))addMember(login,emails);
+  else addMember();
+  $('rosterDialog').showModal();
+  $('rosterRows').querySelector('input').focus();
+};
+$('cancelRoster').onclick=()=>$('rosterDialog').close();
+$('addMember').onclick=()=>addMember().focus();
+$('resetRoster').onclick=()=>{
+  sessionStorage.removeItem(rosterKey);
+  reports.clear();
+  $('rosterDialog').close();
+  refresh();
+};
+$('rosterForm').onsubmit=e=>{
+  e.preventDefault();
+  try{
+    const rows=Array.from($('rosterRows').children,row=>Array.from(row.querySelectorAll('input'),input=>input.value));
+    const config=JSON.stringify(rosterConfig(rows));
+    if(new Blob([config]).size>1024*1024)throw Error('Состав команды превышает 1 МиБ.');
+    sessionStorage.setItem(rosterKey,config);
+    reports.clear();
+    $('rosterDialog').close();
+    refresh();
+  }catch(e){
+    $('rosterError').textContent=e.name==='Error'?e.message:'Не удалось сохранить состав в сеансе.';
+    $('rosterError').hidden=false;
+  }
+};
 let rolling=true;
-async function refresh(){
+async function refresh(reuse=false){
   clearTimeout(scheduled);
   const id=++request;
   controller?.abort();
   controller=new AbortController();
   $('error').hidden=true;
+  $('setupTeam').hidden=true;
   $('report').hidden=true;
   $('export').disabled=true;
   $('status').textContent='Собираем данные проектов…';
@@ -167,15 +236,30 @@ async function refresh(){
     if(monitoring&&!$('end').checkValidity())throw Error('Проверьте конечную дату');
     const next=range($('year').value,monitoring?Number($('windowSize').value):0,$('end').value);
     const query=new URLSearchParams({from:next.from,to:next.to}).toString();
+    const saved=reports.get(monitoring);
+    const cached=reuse===true&&saved?.query===query&&Date.now()-saved.time<60000;
     let result;
-    if(window.__TAURI__)result=await window.__TAURI__.core.invoke('team',{query});
+    const roster=currentRoster();
+    if(cached)result=saved.result;
+    else if(window.__TAURI__)result=await window.__TAURI__.core.invoke('team',{query,roster});
     else{
-      const r=await gitLabFetch('/api/team?'+query,{signal:controller.signal});
+      const options={signal:controller.signal};
+      if(roster)Object.assign(options,{method:'POST',body:JSON.stringify(roster)});
+      const r=await gitLabFetch('/api/team?'+query,options);
       result=await r.json();
       if(!r.ok)throw Error(result.error);
     }
     if(id!==request)return;
+    $('editTeam').hidden=!!result.demo;
+    if(result.needsTeam){
+      reports.clear();
+      $('status').textContent='Укажите состав команды для расчёта отчёта';
+      $('setupTeam').hidden=false;
+      return;
+    }
     data=result;period=next;
+    const time=cached?saved.time:Date.now();
+    reports.set(monitoring,{query,time,result});
     if(data.skipped?.length){
       $('error').textContent='Неполный отчёт. Исключены проекты: '+data.skipped.join(' / ');
       $('error').hidden=false;
@@ -185,11 +269,12 @@ async function refresh(){
     projectGroups.configure(data.projects,group);
     projectGroups.populate(data.projects,group.value,scope,scope.value,true);
     $('connection').textContent=data.demo?'Демо · Подключить GitLab':'GitLab';
-    $('status').textContent=period.start+' — '+period.to+' · Участников: '+data.members.length+' · Обновлено в '+new Date().toLocaleTimeString('ru-RU');
+    $('status').textContent=period.start+' — '+period.to+' · Участников: '+data.members.length+' · Обновлено в '+new Date(time).toLocaleTimeString('ru-RU');
     render();
   }catch(e){
     if(id!==request)return;
     $('status').textContent='Отчёт недоступен';
+    $('editTeam').hidden=false;
     $('error').textContent=e.message||String(e);
     $('error').hidden=false;
   }finally{if(id===request){$('refresh').disabled=false;schedule()}}
@@ -201,7 +286,7 @@ function mode(monitor){
   $('heading').textContent=monitor?'Активность команды':'Итоги команды';
   $('yearBox').hidden=monitor;
   for(const name of ['endBox','windowBox','autoBox'])$(name).hidden=!monitor;
-  refresh();
+  refresh(true);
 }
 function csv(value){
   const s=String(value);
@@ -262,4 +347,7 @@ $('groupSelect').onchange=()=>{
 $('metric').onchange=drawChart;
 $('year').onchange=$('windowSize').onchange=$('refresh').onclick=refresh;
 $('auto').onchange=schedule;
+view.leave=()=>clearTimeout(scheduled);
+view.enter=()=>{if(!$('refresh').disabled)schedule()};
 mode(false);
+}

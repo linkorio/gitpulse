@@ -48,8 +48,11 @@ const glassUI=(()=>{
       svg('circle',{cx:103,cy:points.at(-1)[1],r:2.6,fill:'currentColor'}));
     card.querySelector('.number').append(plot);
   }
+  function icons(container){
+    for(const element of container.querySelectorAll('[data-icon]'))element.prepend(icon(element.dataset.icon));
+  }
   document.addEventListener('DOMContentLoaded',()=>{
-    for(const element of document.querySelectorAll('[data-icon]'))element.prepend(icon(element.dataset.icon));
+    icons(document);
     const button=document.getElementById('theme');
     const render=()=>{
       const light=root.dataset.theme==='light';
@@ -64,5 +67,5 @@ const glassUI=(()=>{
     };
     render();
   });
-  return {decorate,gradient};
+  return {decorate,gradient,icons};
 })();

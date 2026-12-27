@@ -10,7 +10,7 @@ for platform in macOS Linux; do
   mkdir -p "$base"/{ui,src,desktop/src,desktop/icons,installer/unix}
   cp Cargo.toml Cargo.lock team.example.json "$base/"
   cp src/{activity,gitlab,lib,main,projects,team}.rs "$base/src/"
-  cp ui/{activity,app,calendar,connection,groups,team,theme}.js "$base/ui/"
+  cp ui/{activity,app,calendar,connection,groups,navigation,team,theme}.js "$base/ui/"
   cp ui/{index,person,project}.html ui/demo.json ui/style.css "$base/ui/"
   cp desktop/{Cargo.toml,Cargo.lock,tauri.conf.json,build.rs} "$base/desktop/"
   cp desktop/src/{main,export}.rs "$base/desktop/src/"

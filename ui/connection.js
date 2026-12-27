@@ -91,6 +91,7 @@ const gitLabFetch=(()=>{
     try{
       if(desktop)await desktop.invoke('disconnect');
       else sessionStorage.removeItem(key);
+      sessionStorage.removeItem('gitpulse-roster');
       location.reload();
     }catch{message.textContent='Не удалось отключить GitLab.'}
   };
@@ -131,6 +132,7 @@ const gitLabFetch=(()=>{
         if(!result.ok)throw (await result.json()).error;
         sessionStorage.setItem(key,JSON.stringify(candidate));
       }
+      sessionStorage.removeItem('gitpulse-roster');
       secret.value='';
       location.reload();
     }catch(error){
@@ -141,6 +143,9 @@ const gitLabFetch=(()=>{
   };
   return (path,options={})=>{
     const connection=stored();
-    return fetch(path,{...options,redirect:'error',headers:connection?headers(connection):{}});
+    return fetch(path,{...options,redirect:'error',headers:{
+      ...(options.body?{'Content-Type':'application/json'}:{}),
+      ...(connection?headers(connection):{})
+    }});
   };
 })();

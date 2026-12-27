@@ -1,5 +1,5 @@
 'use strict';
-const $ = id => document.getElementById(id);
+function mountProject($,view){
 const esc = value => String(value ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const catalog = {
   mrCount: 'Открытые MR', issueCount: 'Открытые задачи', rate: 'Успешные CI', failures: 'Сбои CI',
@@ -160,7 +160,7 @@ function row(key,item){
 }
 function schedule(){
   clearTimeout(timer);
-  if(layout.interval) timer=setTimeout(refresh,layout.interval*1000);
+  if(view.active&&layout.interval) timer=setTimeout(refresh,layout.interval*1000);
 }
 async function request(command,project){
   if(window.__TAURI__) return window.__TAURI__.core.invoke(command,project?{project}:{});
@@ -177,11 +177,11 @@ function fillProjects(preferred){
   $('projectHint').textContent='Проектов: '+count;
 }
 let generation=0;
-async function listProjects(){
-  const {projects,demo}=await request('projects');
+async function listProjects(force){
+  const {projects,demo}=await view.catalog(()=>request('projects'),force);
   $('connection').textContent=demo?'Демо · Подключить GitLab':'GitLab';
   catalogProjects=projects;
-  const params=new URLSearchParams(location.search);
+  const params=new URLSearchParams(view.search);
   const linked=params.get('project');
   let saved;
   try {saved=localStorage.getItem('gitpulse-project-'+demo)}catch{}
@@ -189,7 +189,7 @@ async function listProjects(){
   fillProjects(linked||saved);
   picker.dataset.key='gitpulse-project-'+demo;
 }
-async function refresh(){
+async function refresh(force=false){
   const version=++generation;
   clearTimeout(timer);
   $('refresh').disabled=true;
@@ -197,7 +197,8 @@ async function refresh(){
   $('error').hidden=true;
   $('sync').textContent='Обновление…';
   try {
-    if(picker.disabled)await listProjects();
+    if(picker.disabled)await listProjects(force===true);
+    if(version!==generation)return;
     const project=Number(picker.value);
     const result=await request('dashboard',project);
     if(version!==generation)return;
@@ -224,7 +225,7 @@ $('reloadProjects').onclick=()=>{
   data=null;
   $('grid').replaceChildren();
   $('projectHint').textContent='Загрузка проектов…';
-  refresh();
+  refresh(true);
 };
 groupPicker.onchange=()=>{
   fillProjects(picker.value);
@@ -235,7 +236,8 @@ picker.onchange=()=>{
   $('grid').replaceChildren();
   const params=new URLSearchParams({project:picker.value});
   if(groupPicker.value)params.set('group',groupPicker.value);
-  history.replaceState(null,'','?'+params);
+  view.search='?'+params;
+  history.replaceState(null,'',view.search);
   refresh();
 };
 $('refresh').onclick=refresh;
@@ -295,4 +297,23 @@ $('edit').onclick=()=>{
   };
   $('dialog').showModal();
 };
-refresh();
+view.leave=()=>{clearTimeout(timer);finishDrag()};
+view.enter=search=>{
+  if(search!==view.search){
+    view.search=search;
+    if(catalogProjects.length){
+      const params=new URLSearchParams(search);
+      projectGroups.configure(catalogProjects,groupPicker,params.get('group')||'');
+      fillProjects(params.get('project'));
+      if(data?.projectId!==Number(picker.value)){
+        data=null;
+        grid.replaceChildren();
+        refresh();
+        return;
+      }
+    }
+  }
+  if(!$('refresh').disabled)schedule();
+};
+return refresh();
+}

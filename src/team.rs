@@ -19,7 +19,7 @@ impl Roster {
         let mut emails = BTreeMap::new();
         for (user, addresses) in config["members"]
             .as_object()
-            .ok_or("Укажите members в team.json")?
+            .ok_or("Укажите состав команды.")?
         {
             let login = user.trim_start_matches('@').to_ascii_lowercase();
             if login.is_empty()
@@ -28,7 +28,7 @@ impl Roster {
                     .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
                 || !users.insert(login.clone())
             {
-                return Err("Проверьте логины в team.json".into());
+                return Err("Проверьте логины участников и повторы.".into());
             }
             let list = addresses
                 .as_array()
@@ -37,12 +37,12 @@ impl Roster {
             for address in list {
                 let email = address.as_str().unwrap_or("").trim().to_lowercase();
                 if !email.contains('@') || emails.insert(email, login.clone()).is_some() {
-                    return Err("Проверьте email и повторы в team.json".into());
+                    return Err("Проверьте email участников и повторы.".into());
                 }
             }
         }
         if users.is_empty() {
-            return Err("Нужны участники в team.json".into());
+            return Err("Добавьте хотя бы одного участника.".into());
         }
         Ok(Self { users, emails })
     }
@@ -206,20 +206,35 @@ pub async fn team_from_file(
     query: &str,
     path: &std::path::Path,
 ) -> Result<Value, String> {
+    team_report(source, query, path, None).await
+}
+
+pub async fn team_report(
+    source: &Option<Source>,
+    query: &str,
+    path: &std::path::Path,
+    config: Option<Value>,
+) -> Result<Value, String> {
     let f = Filter::parse(query)?;
     let Some(client) = source else {
         return Ok(demo(&f));
     };
-    let text = std::fs::read_to_string(path).map_err(|_| {
-        format!(
-            "Проверьте файл команды {}. Образец — team.example.json.",
-            path.display()
-        )
-    })?;
-    let roster = Roster::parse(
-        &serde_json::from_str(text.trim_start_matches('\u{feff}'))
-            .map_err(|_| "Ошибка JSON в team.json")?,
-    )?;
+    let config = match config {
+        Some(config) => config,
+        None => match std::fs::read_to_string(path) {
+            Ok(text) => serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(
+                |_| "Ошибка JSON в team.json. Исправьте файл или задайте состав в приложении.",
+            )?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(json!({"demo":false,"needsTeam":true}));
+            }
+            Err(_) => return Err(
+                "Не удалось прочитать team.json. Проверьте доступ или задайте состав в приложении."
+                    .into(),
+            ),
+        },
+    };
+    let roster = Roster::parse(&config)?;
     let catalog = client.catalog(true).await?;
     let results = stream::iter(catalog)
         .map(|p| {
@@ -251,6 +266,25 @@ pub async fn team_from_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn missing_file_prompts_for_team_and_form_takes_priority() {
+        let source = Some(Source::new("https://gitlab.invalid", "test", None).unwrap());
+        let path = std::path::Path::new("nonexistent-test-folder/roster.json");
+        let run = |config| {
+            futures::executor::block_on(team_report(
+                &source,
+                "from=2025-01-01&to=2025-01-02",
+                path,
+                config,
+            ))
+        };
+        assert_eq!(run(None).unwrap()["needsTeam"], true);
+        assert!(
+            run(Some(json!({"members":{}})))
+                .unwrap_err()
+                .contains("участника")
+        );
+    }
     #[test]
     fn matches_aliases_and_mr_roles() {
         let team =

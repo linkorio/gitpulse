@@ -72,14 +72,24 @@ async fn team(
     app: tauri::AppHandle,
     source: tauri::State<'_, Connection>,
     query: String,
+    roster: Option<serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
     use tauri::Manager;
     let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
-    let path = config.join("team.json");
-    if !path.exists() && std::path::Path::new("team.json").is_file() {
-        return gitpulse::team(&source.current(), &query).await;
+    let mut path = config.join("team.json");
+    if roster.is_none() && !path.exists() && std::path::Path::new("team.json").is_file() {
+        path = "team.json".into();
     }
-    gitpulse::team_from_file(&source.current(), &query, &path).await
+    gitpulse::team_report(&source.current(), &query, &path, roster).await
+}
+
+#[tauri::command]
+fn page_templates() -> serde_json::Value {
+    serde_json::json!({
+        "/":include_str!("../../ui/index.html"),
+        "/person.html":include_str!("../../ui/person.html"),
+        "/project.html":include_str!("../../ui/project.html"),
+    })
 }
 
 fn main() {
@@ -103,6 +113,7 @@ fn main() {
             ..Default::default()
         })
         .invoke_handler(tauri::generate_handler![
+            page_templates,
             connect,
             disconnect,
             connection_settings,

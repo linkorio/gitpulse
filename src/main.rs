@@ -125,7 +125,7 @@ fn request_source(headers: &[httparse::Header]) -> Result<Option<Source>, String
 async fn handle(mut socket: TcpStream, source: &Option<Source>) -> io::Result<()> {
     let mut buf = [0; 16384];
     let mut used = 0;
-    let (path, custom) = loop {
+    let (path, custom, body_start, body_len) = loop {
         let n = timeout(Duration::from_secs(5), socket.read(&mut buf[used..])).await??;
         if n == 0 {
             return Ok(());
@@ -135,11 +135,30 @@ async fn handle(mut socket: TcpStream, source: &Option<Source>) -> io::Result<()
         let mut request = httparse::Request::new(&mut headers);
         match request.parse(&buf[..used]) {
             Ok(httparse::Status::Partial) => continue,
-            Ok(_)
-                if request.method == Some("GET")
-                    && allowed(request.headers, socket.local_addr()?.port()) =>
+            Ok(httparse::Status::Complete(start))
+                if allowed(request.headers, socket.local_addr()?.port()) =>
             {
-                break (request.path.unwrap_or(""), request_source(request.headers));
+                let path = request.path.unwrap_or("");
+                let length = match request.method {
+                    Some("GET") => 0,
+                    Some("POST") if path.split('?').next() == Some("/api/team") => {
+                        let Some(len) = roster_length(request.headers) else {
+                            return respond(
+                                &mut socket,
+                                "400 Bad Request",
+                                "application/json",
+                                r#"{"error":"Проверьте размер и формат состава команды."}"#,
+                            )
+                            .await;
+                        };
+                        len
+                    }
+                    _ => {
+                        return respond(&mut socket, "403 Forbidden", "text/plain", "Forbidden")
+                            .await;
+                    }
+                };
+                break (path, request_source(request.headers), start, length);
             }
             _ => return respond(&mut socket, "403 Forbidden", "text/plain", "Forbidden").await,
         }
@@ -158,11 +177,32 @@ async fn handle(mut socket: TcpStream, source: &Option<Source>) -> io::Result<()
         }
     };
     let source = if custom.is_some() { &custom } else { source };
+    let roster = if body_len > 0 {
+        let mut body = vec![0; body_len];
+        let n = (used - body_start).min(body_len);
+        body[..n].copy_from_slice(&buf[body_start..body_start + n]);
+        timeout(Duration::from_secs(5), socket.read_exact(&mut body[n..])).await??;
+        match serde_json::from_slice::<serde_json::Value>(&body) {
+            Ok(value) if value.is_object() => Some(value),
+            _ => {
+                return respond(
+                    &mut socket,
+                    "400 Bad Request",
+                    "application/json",
+                    r#"{"error":"Некорректный состав команды."}"#,
+                )
+                .await;
+            }
+        }
+    } else {
+        None
+    };
     let (mime, body) = match route {
         "/" | "/index.html" => ("text/html", include_str!("../ui/index.html")),
         "/person.html" => ("text/html", include_str!("../ui/person.html")),
         "/team.js" => ("text/javascript", include_str!("../ui/team.js")),
         "/groups.js" => ("text/javascript", include_str!("../ui/groups.js")),
+        "/navigation.js" => ("text/javascript", include_str!("../ui/navigation.js")),
         "/theme.js" => ("text/javascript", include_str!("../ui/theme.js")),
         "/connection.js" => ("text/javascript", include_str!("../ui/connection.js")),
         "/api/connect" => {
@@ -189,7 +229,8 @@ async fn handle(mut socket: TcpStream, source: &Option<Source>) -> io::Result<()
         "/api/activity" | "/api/team" => {
             let result = timeout(Duration::from_secs(120), async {
                 if route == "/api/team" {
-                    gitpulse::team(source, query).await
+                    gitpulse::team_report(source, query, std::path::Path::new("team.json"), roster)
+                        .await
                 } else {
                     gitpulse::activity(source, query).await
                 }
@@ -235,6 +276,52 @@ async fn respond(socket: &mut TcpStream, status: &str, mime: &str, body: &str) -
     socket.write_all(head.as_bytes()).await?;
     socket.write_all(body.as_bytes()).await?;
     socket.shutdown().await
+}
+
+fn roster_length(headers: &[httparse::Header]) -> Option<usize> {
+    let mut length = None;
+    let mut json = false;
+    for h in headers {
+        if h.name.eq_ignore_ascii_case("content-length") {
+            if length.is_some() {
+                return None;
+            }
+            length = Some(std::str::from_utf8(h.value).ok()?.parse().ok()?);
+        } else if h.name.eq_ignore_ascii_case("content-type") {
+            if json || !h.value.eq_ignore_ascii_case(b"application/json") {
+                return None;
+            }
+            json = true;
+        } else if h.name.eq_ignore_ascii_case("transfer-encoding") {
+            return None;
+        }
+    }
+    length.filter(|n| json && (1..=1024 * 1024).contains(n))
+}
+
+#[test]
+fn roster_requires_bounded_json() {
+    let json = httparse::Header {
+        name: "Content-Type",
+        value: b"application/json",
+    };
+    let size = httparse::Header {
+        name: "Content-Length",
+        value: b"42",
+    };
+    assert_eq!(roster_length(&[json, size]), Some(42));
+    assert_eq!(roster_length(&[size]), None);
+    assert_eq!(roster_length(&[json, size, size]), None);
+    assert_eq!(
+        roster_length(&[
+            json,
+            httparse::Header {
+                value: b"1048577",
+                ..size
+            }
+        ]),
+        None
+    );
 }
 
 #[test]
