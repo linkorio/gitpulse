@@ -17,6 +17,25 @@ const gitLabFetch=(()=>{
       <label>Токен API с правом read_api
         <input type="password" required autocomplete="off" maxlength="1024" spellcheck="false">
       </label>
+      <div class="proxy">
+        <label class="setting"><input type="checkbox" name="useProxy" aria-controls="proxy-fields">Использовать прокси</label>
+        <fieldset id="proxy-fields" hidden disabled>
+          <label>Тип
+            <select name="protocol">
+              <option value="socks5h">SOCKS5</option>
+              <option value="http">HTTP</option>
+              <option value="https">HTTPS</option>
+            </select>
+          </label>
+          <label>Адрес прокси
+            <input name="proxyHost" type="text" value="127.0.0.1" required maxlength="255" spellcheck="false">
+          </label>
+          <label>Порт
+            <input name="port" type="number" value="1080" min="1" max="65535" required>
+          </label>
+          <label class="setting"><input type="checkbox" name="dns" checked>Разрешать DNS через прокси</label>
+        </fieldset>
+      </div>
       <small>${desktop?'Настройки действуют до закрытия приложения.':'Настройки хранятся в сеансе этой вкладки.'} Адрес и токен не записываются в базу данных.</small>
       <div role="alert"></div>
       <div class="tools">
@@ -27,6 +46,13 @@ const gitLabFetch=(()=>{
   document.body.append(dialog);
   const form=dialog.querySelector('form');
   const [address,secret]=form.querySelectorAll('input');
+  const {useProxy,protocol,proxyHost,port,dns}=form.elements;
+  const fields=form.querySelector('fieldset');
+  function showProxy(){
+    fields.hidden=fields.disabled=!useProxy.checked;
+    dns.parentElement.hidden=protocol.value!=='socks5h';
+  }
+  useProxy.onchange=protocol.onchange=showProxy;
   const message=form.querySelector('[role=alert]');
   const disconnect=form.querySelector('.disconnect');
   const submit=form.querySelector('[type=submit]');
@@ -34,10 +60,21 @@ const gitLabFetch=(()=>{
     try{return JSON.parse(sessionStorage.getItem(key))}
     catch{return null}
   }
-  const headers=({host,token})=>({'X-GitLab-Host':host,'X-GitLab-Token':token});
+  const headers=({host,token,proxy})=>({'X-GitLab-Host':host,'X-GitLab-Token':token,
+    ...(proxy?{'X-GitLab-Proxy':proxy}:{})});
 
   async function render(){
-    const host=desktop?await desktop.invoke('connection_host'):stored()?.host;
+    const {host,proxy}=(desktop?await desktop.invoke('connection_settings'):stored())||{};
+    useProxy.checked=!!proxy;
+    if(proxy){
+      const url=new URL(proxy);
+      const type=url.protocol.slice(0,-1);
+      protocol.value=type==='socks5'?'socks5h':type;
+      dns.checked=type!=='socks5';
+      proxyHost.value=url.hostname;
+      port.value=url.port||(type==='https'?443:80);
+    }
+    showProxy();
     address.value=host||'';
     disconnect.hidden=!host;
     if(host)trigger.textContent='GitLab · подключено';
@@ -72,6 +109,19 @@ const gitLabFetch=(()=>{
       return;
     }
     const candidate={host:url.href.replace(/\/+$/,''),token};
+    if(useProxy.checked){
+      const host=proxyHost.value.trim();
+      const type=protocol.value==='socks5h'&&!dns.checked?'socks5':protocol.value;
+      try{
+        if(!/^(?:[\w.-]+|\[[\da-f:]+\])$/i.test(host))throw new Error();
+        const hostname=new URL('http://'+host).hostname;
+        candidate.proxy=type+'://'+hostname+':'+port.valueAsNumber;
+      }catch{
+        message.textContent='Укажите IP-адрес или имя прокси без протокола и порта.';
+        proxyHost.focus();
+        return;
+      }
+    }
     message.textContent='Проверяем подключение…';
     for(const field of form.elements)field.disabled=true;
     try{
@@ -86,6 +136,7 @@ const gitLabFetch=(()=>{
     }catch(error){
       message.textContent=typeof error==='string'?error:'Не удалось подключиться. Проверьте соединение и настройки браузера.';
       for(const field of form.elements)field.disabled=false;
+      showProxy();
     }
   };
   return (path,options={})=>{

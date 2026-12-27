@@ -99,11 +99,14 @@ fn allowed(headers: &[httparse::Header], port: u16) -> bool {
 fn request_source(headers: &[httparse::Header]) -> Result<Option<Source>, String> {
     let mut host = None;
     let mut token = None;
+    let mut proxy = None;
     for h in headers {
         let field = if h.name.eq_ignore_ascii_case("x-gitlab-host") {
             &mut host
         } else if h.name.eq_ignore_ascii_case("x-gitlab-token") {
             &mut token
+        } else if h.name.eq_ignore_ascii_case("x-gitlab-proxy") {
+            &mut proxy
         } else {
             continue;
         };
@@ -113,8 +116,8 @@ fn request_source(headers: &[httparse::Header]) -> Result<Option<Source>, String
         *field = Some(std::str::from_utf8(h.value).map_err(|_| "Некорректные настройки GitLab")?);
     }
     match (host, token) {
-        (None, None) => Ok(None),
-        (Some(host), Some(token)) => Source::new(host, token, None).map(Some),
+        (None, None) if proxy.is_none() => Ok(None),
+        (Some(host), Some(token)) => Source::with_proxy(host, token, None, proxy).map(Some),
         _ => Err("Укажите адрес и токен GitLab.".into()),
     }
 }
@@ -249,6 +252,14 @@ fn credentials_must_be_paired() {
     assert!(request_source(&[token]).is_err());
     assert!(request_source(&[host, token, host]).is_err());
     assert!(request_source(&[host, token]).unwrap().is_some());
+    let proxy = httparse::Header {
+        name: "X-GitLab-Proxy",
+        value: b"socks5h://127.0.0.1:1080",
+    };
+    assert!(request_source(&[proxy]).is_err());
+    assert!(request_source(&[host, token, proxy, proxy]).is_err());
+    let source = request_source(&[host, token, proxy]).unwrap().unwrap();
+    assert_eq!(source.session_proxy(), Some("socks5h://127.0.0.1:1080"));
 }
 
 #[test]

@@ -26,18 +26,19 @@ async fn connect(
     source: tauri::State<'_, Connection>,
     host: String,
     token: String,
+    proxy: Option<String>,
 ) -> Result<(), String> {
-    let candidate = Source::new(&host, &token, None)?;
+    let candidate = Source::with_proxy(&host, &token, None, proxy.as_deref())?;
     candidate.verify().await?;
     *source.active.lock().unwrap() = Some(Arc::new(Some(candidate)));
     Ok(())
 }
 
 #[tauri::command]
-fn connection_host(source: tauri::State<'_, Connection>) -> Option<String> {
+fn connection_settings(source: tauri::State<'_, Connection>) -> Option<serde_json::Value> {
     let active = source.active.lock().unwrap();
     let candidate = active.as_deref()?.as_ref()?;
-    Some(candidate.host().to_owned())
+    Some(serde_json::json!({"host":candidate.host(),"proxy":candidate.session_proxy()}))
 }
 
 #[tauri::command]
@@ -104,7 +105,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             connect,
             disconnect,
-            connection_host,
+            connection_settings,
             dashboard,
             activity,
             team,

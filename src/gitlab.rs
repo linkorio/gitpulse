@@ -12,6 +12,7 @@ use tokio::sync::Mutex;
 
 pub struct Source {
     client: Client,
+    session_proxy: Option<String>,
     pub(crate) api: String,
     pub(crate) preferred: Option<u64>,
     pub(crate) catalog: crate::projects::CatalogCache,
@@ -39,7 +40,7 @@ fn gitlab_client(headers: HeaderMap, proxy: &str) -> Result<Client, String> {
         .redirect(Policy::none())
         .timeout(Duration::from_secs(15));
     if !proxy.trim().is_empty() {
-        let error = "Проверьте GITPULSE_PROXY. Пример адреса без логина и пароля — socks5h://127.0.0.1:1080.";
+        let error = "Проверьте тип, адрес и порт прокси. Логин и пароль не поддерживаются.";
         let url = Url::parse(proxy.trim()).map_err(|_| error)?;
         if !matches!(url.scheme(), "socks5h" | "socks5" | "http" | "https")
             || url.host_str().is_none()
@@ -81,6 +82,15 @@ impl Source {
     }
 
     pub fn new(host: &str, token: &str, preferred: Option<u64>) -> Result<Self, String> {
+        Self::with_proxy(host, token, preferred, None)
+    }
+
+    pub fn with_proxy(
+        host: &str,
+        token: &str,
+        preferred: Option<u64>,
+        session_proxy: Option<&str>,
+    ) -> Result<Self, String> {
         let api = api_url(host.trim())?;
         if token.is_empty() || !token.bytes().all(|b| b.is_ascii_graphic()) {
             return Err("Проверьте токен GitLab.".into());
@@ -89,14 +99,19 @@ impl Source {
         secret.set_sensitive(true);
         let mut headers = HeaderMap::new();
         headers.insert("private-token", secret);
-        let proxy = match env::var("GITPULSE_PROXY") {
-            Ok(value) => value,
-            Err(env::VarError::NotPresent) => String::new(),
-            Err(_) => return Err("Проверьте кодировку GITPULSE_PROXY.".into()),
+        let proxy = match session_proxy {
+            Some(value) if value.trim().is_empty() => return Err("Укажите адрес прокси.".into()),
+            Some(value) => value.to_owned(),
+            None => match env::var("GITPULSE_PROXY") {
+                Ok(value) => value,
+                Err(env::VarError::NotPresent) => String::new(),
+                Err(_) => return Err("Проверьте кодировку GITPULSE_PROXY.".into()),
+            },
         };
         let client = gitlab_client(headers, &proxy)?;
         Ok(Self {
             client,
+            session_proxy: session_proxy.map(str::to_owned),
             api,
             preferred,
             catalog: Mutex::new(None),
@@ -106,6 +121,10 @@ impl Source {
 
     pub fn host(&self) -> &str {
         self.api.strip_suffix("/api/v4").unwrap_or(&self.api)
+    }
+
+    pub fn session_proxy(&self) -> Option<&str> {
+        self.session_proxy.as_deref()
     }
 
     pub async fn verify(&self) -> Result<(), String> {
@@ -126,7 +145,11 @@ impl Source {
             .get(url)
             .send()
             .await
-            .map_err(|_| "GitLab недоступен. Проверьте адрес и соединение.")?;
+            .map_err(|error| match (self.session_proxy.is_some(), error.is_timeout()) {
+                (true, true) => "Истекло время ожидания ответа GitLab через прокси.",
+                (true, false) => "Не удалось подключиться к GitLab через прокси. Проверьте адрес, порт, доступность прокси и сертификат GitLab.",
+                (false, _) => "GitLab недоступен. Проверьте адрес и соединение.",
+            })?;
         if matches!(r.status().as_u16(), 401 | 403) {
             return Err(format!(
                 "GitLab HTTP {}. Проверьте токен и право read_api.",
@@ -201,7 +224,7 @@ mod tests {
             "http://localhost/?private",
         ] {
             let error = gitlab_client(HeaderMap::new(), proxy).unwrap_err();
-            assert!(error.contains("GITPULSE_PROXY") && !error.contains("private"));
+            assert!(error.contains("прокси") && !error.contains("private"));
         }
     }
 
@@ -218,8 +241,11 @@ mod tests {
             .block_on(async {
                 let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
                 let proxy = format!("socks5h://{}", listener.local_addr().unwrap());
-                let client = gitlab_client(HeaderMap::new(), &proxy).unwrap();
-                let request = client.get("https://gitlab.invalid/api/v4/user").send();
+                let source =
+                    Source::with_proxy("https://gitlab.invalid", "test", None, Some(&proxy))
+                        .unwrap();
+                assert_eq!(source.session_proxy(), Some(proxy.as_str()));
+                let request = source.verify();
                 let handshake = async {
                     let (mut socket, _) = listener.accept().await.unwrap();
                     let mut greeting = [0; 3];

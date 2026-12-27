@@ -550,7 +550,17 @@ button:not(.square,nav button,.date-dialog button,.date-trigger):enabled:active 
 .gitlab-settings form {display:grid; gap:16px}
 .gitlab-settings .bar {justify-content:space-between}
 .gitlab-settings h2 {margin:0; font-size:19px}
-.gitlab-settings input {display:block; width:100%; margin-top:6px}
+.gitlab-settings input:not([type=checkbox]),.gitlab-settings select {display:block; width:100%; min-width:0; margin:6px 0 0}
+.gitlab-settings .proxy {border-block:1px solid var(--line); padding-block:13px}
+.gitlab-settings .setting {cursor:pointer}
+.gitlab-settings input[type=checkbox] {margin:0; padding:0}
+.gitlab-settings fieldset {display:grid; grid-template-columns:1fr 1.5fr .85fr; gap:12px; border:0; margin:14px 0 0; padding:0; min-width:0; font-size:14px}
+.gitlab-settings fieldset label {min-width:0}
+.gitlab-settings fieldset .setting {grid-column:1/-1}
+@media(max-width:500px){
+  .gitlab-settings fieldset {grid-template-columns:1fr 95px}
+  .gitlab-settings fieldset label:first-child {grid-column:1/-1}
+}
 .gitlab-settings .tools {justify-content:flex-end; flex-wrap:wrap}
 .gitlab-settings [role=alert]:empty,.gitlab-settings [hidden] {display:none}
 .gitlab-settings [role=alert] {font-size:14px; color:var(--text)}
