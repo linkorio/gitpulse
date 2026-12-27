@@ -1,0 +1,116 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod export;
+use export::save_csv;
+use gitpulse::Source;
+use std::sync::{Arc, Mutex};
+
+#[derive(Default)]
+struct Connection {
+    initial: Arc<Option<Source>>,
+    active: Mutex<Option<Arc<Option<Source>>>>,
+}
+
+impl Connection {
+    fn current(&self) -> Arc<Option<Source>> {
+        self.active
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(|| self.initial.clone())
+    }
+}
+
+#[tauri::command]
+async fn connect(
+    source: tauri::State<'_, Connection>,
+    host: String,
+    token: String,
+) -> Result<(), String> {
+    let candidate = Source::new(&host, &token, None)?;
+    candidate.verify().await?;
+    *source.active.lock().unwrap() = Some(Arc::new(Some(candidate)));
+    Ok(())
+}
+
+#[tauri::command]
+fn connection_host(source: tauri::State<'_, Connection>) -> Option<String> {
+    let active = source.active.lock().unwrap();
+    let candidate = active.as_deref()?.as_ref()?;
+    Some(candidate.host().to_owned())
+}
+
+#[tauri::command]
+fn disconnect(source: tauri::State<'_, Connection>) {
+    *source.active.lock().unwrap() = None;
+}
+
+#[tauri::command]
+async fn dashboard(
+    source: tauri::State<'_, Connection>,
+    project: Option<u64>,
+) -> Result<serde_json::Value, String> {
+    gitpulse::snapshot(&source.current(), project).await
+}
+
+#[tauri::command]
+async fn projects(source: tauri::State<'_, Connection>) -> Result<serde_json::Value, String> {
+    gitpulse::projects(&source.current()).await
+}
+
+#[tauri::command]
+async fn activity(
+    source: tauri::State<'_, Connection>,
+    query: String,
+) -> Result<serde_json::Value, String> {
+    gitpulse::activity(&source.current(), &query).await
+}
+
+#[tauri::command]
+async fn team(
+    app: tauri::AppHandle,
+    source: tauri::State<'_, Connection>,
+    query: String,
+) -> Result<serde_json::Value, String> {
+    use tauri::Manager;
+    let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    let path = config.join("team.json");
+    if !path.exists() && std::path::Path::new("team.json").is_file() {
+        return gitpulse::team(&source.current(), &query).await;
+    }
+    gitpulse::team_from_file(&source.current(), &query, &path).await
+}
+
+fn main() {
+    let source = gitpulse::Source::from_env().expect("Check GitLab environment variables");
+    tauri::Builder::default()
+        .setup(|app| {
+            use std::io::Write;
+            use tauri::Manager;
+            if let Ok(dir) = app.path().app_config_dir() {
+                let template = dir.join("team.example.json");
+                if std::fs::create_dir_all(dir).is_ok()
+                    && let Ok(mut file) = std::fs::File::create_new(template)
+                {
+                    file.write_all(include_bytes!("../../team.example.json"))?;
+                }
+            }
+            Ok(())
+        })
+        .manage(Connection {
+            initial: Arc::new(source),
+            ..Default::default()
+        })
+        .invoke_handler(tauri::generate_handler![
+            connect,
+            disconnect,
+            connection_host,
+            dashboard,
+            activity,
+            team,
+            projects,
+            save_csv
+        ])
+        .run(tauri::generate_context!())
+        .expect("GitPulse desktop failed");
+}

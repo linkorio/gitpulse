@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Команда · GitPulse</title>
+<script src='/theme.js'></script>
+<script defer src='/connection.js'></script>
+<script defer src="/groups.js"></script>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/team.js"></script>
+<script defer src="/calendar.js"></script>
+</head>
+<body class="team">
+<div class="ambient" aria-hidden="true"><i></i><i></i><i></i></div>
+<header><div class="wrap bar">
+  <a class="brand" href="/"><svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><path d="M4 19h8l4-11 5 20 4-12 2 3h5" fill="none" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>GitPulse</a>
+  <nav aria-label="Разделы">
+    <a href="/" data-icon="users" aria-current="page">Команда</a>
+    <a href="/person.html" data-icon="user">Профиль</a>
+    <a href="/project.html" data-icon="folder" id="projectLink">Проект</a>
+  </nav>
+  <div class="tools"><button id="connection" class="badge" title="Настроить подключение GitLab" aria-haspopup="dialog">Подключить GitLab</button><button class="theme" id="theme" aria-label="Сменить тему"></button></div>
+</div></header>
+<main class="wrap">
+<section class="heading"><div><h1 id="heading">Итоги команды</h1><small id="status" role="status"></small></div>
+<div class="tools"><button data-icon="download" id="export" disabled>CSV</button><button data-icon="refresh" id="refresh" class="primary">Обновить</button></div></section>
+<div class="selectors">
+<nav class="segments" aria-label="Отчёт"><button id="annual" aria-current="true">Итоги года</button><button id="monitor">Мониторинг</button></nav>
+<label id="yearBox">Год<select id="year"></select></label>
+<label id="windowBox" hidden>Период<select id="windowSize"><option value="7">7 дней</option><option value="30" selected>30 дней</option><option value="90">90 дней</option></select></label>
+<label id="endBox" hidden>По дату<input id="end" type="date" min="1971-01-01"></label>
+<label>Группа<select id="groupSelect" disabled><option value="">Все группы</option></select></label>
+<label>Проект<select id="scope" disabled><option value="">Все проекты</option></select></label>
+<label id="autoBox" hidden>Автообновление<select id="auto"><option value="0">Вручную</option><option value="15">15 минут</option><option value="60">Каждый час</option></select></label>
+</div>
+<p id="error" role="alert" hidden></p>
+<p id="exportStatus" role="status" hidden></p>
+<section id="report" hidden>
+<div id="grid"></div>
+<article class="trend"><div class="bar"><div><h2 id="chartTitle"></h2><small id="peak"></small></div>
+<select id="metric" aria-label="Метрика графика"><option value="0">Коммиты</option><option value="1">Созданные MR</option><option value="2">Слияния</option><option value="3">Закрытия MR</option></select></div>
+<div class="scroll"><div id="chart"></div></div></article>
+<article class="matrix"><h2 id="matrixTitle"></h2><small id="matrixNote"></small><div class="scroll"><table id="people"></table></div></article>
+<article class="matrix"><h2>Коммиты по проектам</h2><small>Цвет показывает долю проекта в коммитах участника</small><div class="scroll"><table id="projects"></table></div></article>
+<p id="coverage"></p>
+</section>
+<footer>UTC · Количество действий показывает активность в GitLab. При оценке работы учитывайте сложность задач, ревью и помощь коллегам.</footer>
+</main></body></html>

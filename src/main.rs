@@ -1,0 +1,264 @@
+use gitpulse::Source;
+use std::{env, io, sync::Arc, time::Duration};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    time::timeout,
+};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(run())
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let source = Arc::new(Source::from_env()?);
+    let listener = match TcpListener::bind("127.0.0.1:3000").await {
+        Err(e) if e.kind() == io::ErrorKind::AddrInUse => {
+            TcpListener::bind("127.0.0.1:3001").await?
+        }
+        result => result?,
+    };
+    let addr = listener.local_addr()?;
+    println!(
+        "GitPulse • http://{addr} • {} • Ctrl+C to stop",
+        if source.is_some() { "GitLab" } else { "Demo" }
+    );
+    if env::args().any(|a| a == "--desktop") {
+        let mut opened = false;
+        for bin in browsers() {
+            if std::process::Command::new(bin)
+                .env_remove("GITLAB_TOKEN")
+                .arg(format!("--app=http://{addr}"))
+                .spawn()
+                .is_ok()
+            {
+                opened = true;
+                break;
+            }
+        }
+        if !opened {
+            eprintln!("Install Edge/Chrome or open the URL above.")
+        }
+    }
+    let slots = Arc::new(tokio::sync::Semaphore::new(32));
+    loop {
+        let permit = slots.clone().acquire_owned().await?;
+        let (socket, _) = listener.accept().await?;
+        let state = source.clone();
+        tokio::spawn(async move {
+            let _permit = permit;
+            let _ = timeout(Duration::from_secs(135), handle(socket, &state)).await;
+        });
+    }
+}
+fn browsers() -> Vec<String> {
+    if cfg!(windows) {
+        return ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"]
+            .iter()
+            .filter_map(|k| env::var(k).ok())
+            .flat_map(|dir| {
+                [
+                    format!("{dir}/Microsoft/Edge/Application/msedge.exe"),
+                    format!("{dir}/Google/Chrome/Application/chrome.exe"),
+                ]
+            })
+            .collect();
+    }
+    if cfg!(target_os = "macos") {
+        return vec![
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome".into(),
+            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge".into(),
+        ];
+    }
+    ["chromium", "google-chrome", "microsoft-edge"]
+        .map(String::from)
+        .to_vec()
+}
+fn allowed(headers: &[httparse::Header], port: u16) -> bool {
+    let mut hosts = 0;
+    for h in headers {
+        if h.name.eq_ignore_ascii_case("host") {
+            hosts += 1;
+            if h.value != format!("127.0.0.1:{port}").as_bytes()
+                && h.value != format!("localhost:{port}").as_bytes()
+            {
+                return false;
+            }
+        }
+        if h.name.eq_ignore_ascii_case("sec-fetch-site")
+            && !matches!(h.value, b"none" | b"same-origin")
+        {
+            return false;
+        }
+    }
+    hosts == 1
+}
+fn request_source(headers: &[httparse::Header]) -> Result<Option<Source>, String> {
+    let mut host = None;
+    let mut token = None;
+    for h in headers {
+        let field = if h.name.eq_ignore_ascii_case("x-gitlab-host") {
+            &mut host
+        } else if h.name.eq_ignore_ascii_case("x-gitlab-token") {
+            &mut token
+        } else {
+            continue;
+        };
+        if field.is_some() {
+            return Err("Повтор параметров GitLab".into());
+        }
+        *field = Some(std::str::from_utf8(h.value).map_err(|_| "Некорректные настройки GitLab")?);
+    }
+    match (host, token) {
+        (None, None) => Ok(None),
+        (Some(host), Some(token)) => Source::new(host, token, None).map(Some),
+        _ => Err("Укажите адрес и токен GitLab.".into()),
+    }
+}
+
+async fn handle(mut socket: TcpStream, source: &Option<Source>) -> io::Result<()> {
+    let mut buf = [0; 16384];
+    let mut used = 0;
+    let (path, custom) = loop {
+        let n = timeout(Duration::from_secs(5), socket.read(&mut buf[used..])).await??;
+        if n == 0 {
+            return Ok(());
+        }
+        used += n;
+        let mut headers = [httparse::EMPTY_HEADER; 64];
+        let mut request = httparse::Request::new(&mut headers);
+        match request.parse(&buf[..used]) {
+            Ok(httparse::Status::Partial) => continue,
+            Ok(_)
+                if request.method == Some("GET")
+                    && allowed(request.headers, socket.local_addr()?.port()) =>
+            {
+                break (request.path.unwrap_or(""), request_source(request.headers));
+            }
+            _ => return respond(&mut socket, "403 Forbidden", "text/plain", "Forbidden").await,
+        }
+    };
+    let (route, query) = path.split_once('?').unwrap_or((path, ""));
+    let custom = match custom {
+        Ok(value) => value,
+        Err(error) => {
+            return respond(
+                &mut socket,
+                "400 Bad Request",
+                "application/json",
+                &serde_json::json!({"error":error}).to_string(),
+            )
+            .await;
+        }
+    };
+    let source = if custom.is_some() { &custom } else { source };
+    let (mime, body) = match route {
+        "/" | "/index.html" => ("text/html", include_str!("../ui/index.html")),
+        "/person.html" => ("text/html", include_str!("../ui/person.html")),
+        "/team.js" => ("text/javascript", include_str!("../ui/team.js")),
+        "/groups.js" => ("text/javascript", include_str!("../ui/groups.js")),
+        "/theme.js" => ("text/javascript", include_str!("../ui/theme.js")),
+        "/connection.js" => ("text/javascript", include_str!("../ui/connection.js")),
+        "/api/connect" => {
+            let result = match custom.as_ref() {
+                Some(candidate) => candidate.verify().await,
+                None => Err("Укажите адрес и токен GitLab.".into()),
+            };
+            return match result {
+                Ok(()) => respond(&mut socket, "200 OK", "application/json", "{}").await,
+                Err(error) => {
+                    respond(
+                        &mut socket,
+                        "400 Bad Request",
+                        "application/json",
+                        &serde_json::json!({"error":error}).to_string(),
+                    )
+                    .await
+                }
+            };
+        }
+        "/calendar.js" => ("text/javascript", include_str!("../ui/calendar.js")),
+        "/project.html" => ("text/html", include_str!("../ui/project.html")),
+        "/activity.js" => ("text/javascript", include_str!("../ui/activity.js")),
+        "/api/activity" | "/api/team" => {
+            let result = timeout(Duration::from_secs(120), async {
+                if route == "/api/team" {
+                    gitpulse::team(source, query).await
+                } else {
+                    gitpulse::activity(source, query).await
+                }
+            })
+            .await
+            .unwrap_or_else(|_| Err("Запрос занял больше двух минут. Сократите период.".into()));
+            let (code, data) = match result {
+                Ok(data) => ("200 OK", data),
+                Err(message) => ("400 Bad Request", serde_json::json!({"error":message})),
+            };
+            return respond(&mut socket, code, "application/json", &data.to_string()).await;
+        }
+        "/style.css" => ("text/css", include_str!("../ui/style.css")),
+        "/app.js" => ("text/javascript", include_str!("../ui/app.js")),
+        "/api/dashboard" | "/api/projects" => {
+            let result = if route == "/api/projects" {
+                gitpulse::projects(source).await
+            } else if query.is_empty() {
+                gitpulse::snapshot(source, None).await
+            } else if let Some(id) = query
+                .strip_prefix("project=")
+                .and_then(|v| v.parse::<u64>().ok())
+            {
+                gitpulse::snapshot(source, Some(id)).await
+            } else {
+                Err("Некорректный ID проекта".into())
+            };
+            let (code, data) = match result {
+                Ok(data) => ("200 OK", data),
+                Err(message) => ("502 Bad Gateway", serde_json::json!({"error":message})),
+            };
+            return respond(&mut socket, code, "application/json", &data.to_string()).await;
+        }
+        _ => return respond(&mut socket, "404 Not Found", "text/plain", "Not Found").await,
+    };
+    respond(&mut socket, "200 OK", mime, body).await
+}
+async fn respond(socket: &mut TcpStream, status: &str, mime: &str, body: &str) -> io::Result<()> {
+    let head = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {mime}; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    socket.write_all(head.as_bytes()).await?;
+    socket.write_all(body.as_bytes()).await?;
+    socket.shutdown().await
+}
+
+#[test]
+fn credentials_must_be_paired() {
+    let host = httparse::Header {
+        name: "X-Gitlab-Host",
+        value: b"https://example.org",
+    };
+    let token = httparse::Header {
+        name: "X-Gitlab-Token",
+        value: b"test",
+    };
+    assert!(request_source(&[]).unwrap().is_none());
+    assert!(request_source(&[host]).is_err());
+    assert!(request_source(&[token]).is_err());
+    assert!(request_source(&[host, token, host]).is_err());
+    assert!(request_source(&[host, token]).unwrap().is_some());
+}
+
+#[test]
+fn rejects_foreign_hosts() {
+    let host = |value| httparse::Header {
+        name: "Host",
+        value,
+    };
+    assert!(allowed(&[host(b"localhost:3000")], 3000));
+    assert!(!allowed(&[host(b"localhost:3000")], 3001));
+    assert!(!allowed(&[host(b"other.test")], 3000));
+    assert!(!allowed(&[], 3000));
+}

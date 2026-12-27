@@ -1,0 +1,286 @@
+{
+  "demo": true,
+  "project": "orbit / platform-api",
+  "mrs": [
+    {
+      "id": 248,
+      "title": "Add pagination to activity feed",
+      "author": "alex",
+      "draft": false
+    },
+    {
+      "id": 247,
+      "title": "Refactor webhook delivery",
+      "author": "nina",
+      "draft": true
+    },
+    {
+      "id": 246,
+      "title": "Update runner permissions",
+      "author": "sam",
+      "draft": false
+    },
+    {
+      "id": 245,
+      "title": "Cache project metadata",
+      "author": "max",
+      "draft": false
+    },
+    {
+      "id": 244,
+      "title": "Fix timeout on export",
+      "author": "alex",
+      "draft": false
+    },
+    {
+      "id": 243,
+      "title": "Upgrade dependencies",
+      "author": "nina",
+      "draft": false
+    },
+    {
+      "id": 242,
+      "title": "Improve search results",
+      "author": "sam",
+      "draft": false
+    },
+    {
+      "id": 241,
+      "title": "Add audit events",
+      "author": "max",
+      "draft": false
+    }
+  ],
+  "issues": [
+    {
+      "id": 517,
+      "title": "Retry failed webhook deliveries",
+      "author": "alex",
+      "draft": false
+    },
+    {
+      "id": 516,
+      "title": "Document the release workflow",
+      "author": "nina",
+      "draft": false
+    },
+    {
+      "id": 515,
+      "title": "Reduce CI build time",
+      "author": "sam",
+      "draft": false
+    },
+    {
+      "id": 514,
+      "title": "Fix timezone in activity feed",
+      "author": "max",
+      "draft": false
+    },
+    {
+      "id": 513,
+      "title": "Review cache expiration",
+      "author": "alex",
+      "draft": false
+    },
+    {
+      "id": 512,
+      "title": "Add dark theme",
+      "author": "nina",
+      "draft": false
+    },
+    {
+      "id": 511,
+      "title": "Update onboarding",
+      "author": "sam",
+      "draft": false
+    },
+    {
+      "id": 510,
+      "title": "Improve test coverage",
+      "author": "max",
+      "draft": false
+    },
+    {
+      "id": 509,
+      "title": "Support custom domains",
+      "author": "alex",
+      "draft": false
+    },
+    {
+      "id": 508,
+      "title": "Review permissions",
+      "author": "nina",
+      "draft": false
+    },
+    {
+      "id": 507,
+      "title": "Test database migration",
+      "author": "sam",
+      "draft": false
+    },
+    {
+      "id": 506,
+      "title": "Update API examples",
+      "author": "max",
+      "draft": false
+    },
+    {
+      "id": 505,
+      "title": "Sync labels",
+      "author": "alex",
+      "draft": false
+    }
+  ],
+  "pipes": [
+    {
+      "id": 3821,
+      "status": "running",
+      "branch": "feature/activity"
+    },
+    {
+      "id": 3820,
+      "status": "success",
+      "branch": "main"
+    },
+    {
+      "id": 3819,
+      "status": "success",
+      "branch": "main"
+    },
+    {
+      "id": 3818,
+      "status": "success",
+      "branch": "fix/webhooks"
+    },
+    {
+      "id": 3817,
+      "status": "failed",
+      "branch": "main"
+    },
+    {
+      "id": 3816,
+      "status": "success",
+      "branch": "feature/activity"
+    },
+    {
+      "id": 3815,
+      "status": "success",
+      "branch": "main"
+    },
+    {
+      "id": 3814,
+      "status": "success",
+      "branch": "main"
+    },
+    {
+      "id": 3813,
+      "status": "success",
+      "branch": "fix/webhooks"
+    },
+    {
+      "id": 3812,
+      "status": "success",
+      "branch": "main"
+    },
+    {
+      "id": 3811,
+      "status": "canceled",
+      "branch": "feature/activity"
+    },
+    {
+      "id": 3810,
+      "status": "success",
+      "branch": "main"
+    },
+    {
+      "id": 3809,
+      "status": "success",
+      "branch": "main"
+    },
+    {
+      "id": 3808,
+      "status": "failed",
+      "branch": "fix/webhooks"
+    },
+    {
+      "id": 3807,
+      "status": "success",
+      "branch": "main"
+    },
+    {
+      "id": 3806,
+      "status": "success",
+      "branch": "feature/activity"
+    },
+    {
+      "id": 3805,
+      "status": "success",
+      "branch": "main"
+    },
+    {
+      "id": 3804,
+      "status": "success",
+      "branch": "main"
+    },
+    {
+      "id": 3803,
+      "status": "success",
+      "branch": "fix/webhooks"
+    },
+    {
+      "id": 3802,
+      "status": "success",
+      "branch": "main"
+    },
+    {
+      "id": 3801,
+      "status": "failed",
+      "branch": "feature/activity"
+    },
+    {
+      "id": 3800,
+      "status": "success",
+      "branch": "main"
+    },
+    {
+      "id": 3799,
+      "status": "skipped",
+      "branch": "main"
+    },
+    {
+      "id": 3798,
+      "status": "success",
+      "branch": "fix/webhooks"
+    },
+    {
+      "id": 3797,
+      "status": "success",
+      "branch": "main"
+    },
+    {
+      "id": 3796,
+      "status": "success",
+      "branch": "feature/activity"
+    },
+    {
+      "id": 3795,
+      "status": "success",
+      "branch": "main"
+    },
+    {
+      "id": 3794,
+      "status": "success",
+      "branch": "main"
+    },
+    {
+      "id": 3793,
+      "status": "success",
+      "branch": "fix/webhooks"
+    },
+    {
+      "id": 3792,
+      "status": "success",
+      "branch": "main"
+    }
+  ]
+}

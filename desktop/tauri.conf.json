@@ -1,0 +1,26 @@
+{
+  "productName": "GitPulse",
+  "version": "0.1.0",
+  "identifier": "dev.gitpulse.desktop",
+  "build": {"frontendDist": "../ui"},
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{"title":"GitPulse","width":1200,"height":850,"minWidth":420,"minHeight":520}],
+    "security": {"csp":"default-src 'self'; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'"}
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "dmg", "deb", "rpm"],
+    "publisher": "GitPulse",
+    "category": "DeveloperTool",
+    "shortDescription": "GitLab project and team activity dashboard",
+    "icon": ["icons/icon.png", "icons/icon.ico", "icons/icon.icns"],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["Russian", "English"],
+        "displayLanguageSelector": true
+      }
+    }
+  }
+}

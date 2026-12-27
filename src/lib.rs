@@ -1,0 +1,14 @@
+mod activity;
+mod projects;
+pub use projects::{projects, snapshot};
+mod team;
+pub use team::{team, team_from_file};
+mod gitlab;
+pub use activity::activity;
+pub use gitlab::Source;
+#[test]
+fn demo_content() {
+    let data = futures::executor::block_on(snapshot(&None, None)).unwrap();
+    assert_eq!(data["demo"], true);
+    assert_eq!(data["pipes"].as_array().unwrap().len(), 30);
+}

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Проект · GitPulse</title>
+<link rel="stylesheet" href="/style.css">
+<script src='/theme.js'></script>
+<script defer src='/connection.js'></script>
+<script defer src="/groups.js"></script>
+<script defer src="/app.js"></script>
+</head>
+<body class="project">
+<div class="ambient" aria-hidden="true"><i></i><i></i><i></i></div>
+<header><div class="wrap bar">
+  <a class="brand" href="/"><svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><path d="M4 19h8l4-11 5 20 4-12 2 3h5" fill="none" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>GitPulse</a>
+  <nav aria-label="Разделы">
+    <a href="/" data-icon="users">Команда</a>
+    <a href="/person.html" data-icon="user">Профиль</a>
+    <a href="/project.html" data-icon="folder" aria-current="page">Проект</a>
+  </nav>
+  <div class="tools"><button id="connection" class="badge" title="Настроить подключение GitLab" aria-haspopup="dialog">Подключить GitLab</button><button class="theme" id="theme" aria-label="Сменить тему"></button></div>
+</div></header>
+<main class="wrap">
+<section class="heading"><div><h1>Обзор проекта</h1><small id="sync" role="status">Загрузка…</small></div>
+<div class="tools"><button data-icon="refresh" id="refresh" title="Обновить данные">Обновить</button><button data-icon="settings" id="edit" class="primary">Настроить</button></div></section>
+<div class="selectors project-picker">
+<label>Группа<select id="groupSelect" disabled><option value="">Все группы</option></select></label>
+<label>Проект GitLab<select id="projectSelect" disabled><option value="">Загрузка проектов…</option></select></label>
+<button id="reloadProjects">Обновить список</button><small id="projectHint"></small>
+</div>
+<small id="layoutHint" role="status">Перетащите карточку за ⋮⋮ на другую, чтобы поменять их местами.</small>
+<p id="error" role="alert" hidden></p>
+<div id="grid"></div>
+<footer>MR и задачи · до 100 последних по обновлению &nbsp; / &nbsp; Пайплайны · до 30 последних запусков</footer>
+</main>
+<dialog id="dialog" aria-labelledby="modalTitle"><form id="form">
+<div class="bar"><h2 id="modalTitle">Настроить виджеты</h2><button type="button" id="close" aria-label="Закрыть">×</button></div>
+<div id="content">
+  <label>Автообновление<select id="interval">
+    <option value="0">Выключено</option><option value="30">30 сек.</option>
+    <option value="60">1 мин.</option><option value="300">5 мин.</option>
+  </select></label>
+  <div id="options"></div>
+</div>
+<div id="actions" class="tools"><small id="selectionHint"></small><button class="primary" id="saveLayout">Сохранить</button></div>
+</form></dialog>
+</body></html>

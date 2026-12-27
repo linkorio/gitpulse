@@ -1,0 +1,7 @@
+/target/
+/desktop/target/
+/desktop/gen/
+.env
+team.json
+*.log
+.edge-profile/

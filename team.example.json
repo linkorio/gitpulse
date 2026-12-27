@@ -1,0 +1,6 @@
+{
+  "members": {
+    "alex": ["alex@example.com", "123-alex@users.noreply.gitlab.com"],
+    "nina": ["nina@example.com"]
+  }
+}

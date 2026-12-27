@@ -1,0 +1,143 @@
+'use strict';
+const $=id=>document.getElementById(id);
+const labels=['Коммиты','Создал MR','Слил MR','Закрыл без слияния'];
+const iso=d=>d.toISOString().slice(0,10);
+const today=iso(new Date());
+const dayMs=86400000;
+const fmt=(date,options)=>date.toLocaleDateString('ru-RU',{...options,timeZone:'UTC'});
+const sum=arr=>arr.reduce((a,b)=>a+b,0);
+const empty=()=>[0,0,0,0];
+let response, start, end;
+function preset(){
+  const period=$('period').value;
+  if(period==='manual')return;
+  const year=Number(today.slice(0,4));
+  $('to').value=period==='previous'?(year-1)+'-12-31':today;
+  $('from').value=period==='previous'?(year-1)+'-01-01':period==='current'?year+'-01-01':iso(new Date(Date.parse(today)-(Number(period)-1)*dayMs));
+}
+$('period').onchange=preset;
+for(const field of ['from','to']){
+  $(field).max=today;
+  $(field).onchange=()=>{$('period').value='manual'};
+}
+$('login').oninput=()=>{$('email').value=''};
+function cell(tag,text,css=''){
+  const node=document.createElement(tag);
+  node.className=css;
+  node.textContent=text;
+  return node;
+}
+function value(counts,i){
+  return i===0 && !response.hasEmail?'—':counts[i];
+}
+function detailsFor(date,counts){
+  return fmt(date,{dateStyle:'long'})+' · '+labels.map((label,i)=>label+': '+value(counts,i)).join(' · ');
+}
+function paint(){
+  const filter=Number($('kind').value);
+  const weeks=$('weeks');
+  weeks.replaceChildren();
+  const axis=cell('div','','week axis');
+  for(const label of ['','Пн','','Ср','','Пт','','Вс'])axis.append(cell('span',label));
+  weeks.append(axis);
+  let column, total=0, active=0, selected,initial;
+  const months=new Map(), totals=empty();
+  for(let t=start;t<=end;t+=dayMs){
+    const d=new Date(t),key=iso(d),weekday=(d.getUTCDay()+6)%7;
+    const counts=response.days[key]||empty();
+    const month=key.slice(0,7);
+    if(!months.has(month))months.set(month,empty());
+    counts.forEach((v,i)=>{totals[i]+=v;months.get(month)[i]+=v});
+    if(t===start||weekday===0){
+      column=cell('div','','week');
+      column.append(cell('span',''));
+      for(let blank=0;blank<weekday;blank++)column.append(cell('span',''));
+      weeks.append(column);
+    }
+    if(d.getUTCDate()===1 || (t===start && end-start<32*dayMs)){
+      column.firstChild.textContent=fmt(d,{month:'short'}).replace('.','');
+    }
+    const n=filter<0?sum(counts):counts[filter];
+    total+=n;
+    if(n)active++;
+    const button=cell('button','','square l'+(n===0?0:n<3?1:n<6?2:n<10?3:4));
+    button.title=detailsFor(d,counts);
+    button.setAttribute('aria-label',button.title);
+    button.setAttribute('aria-pressed','false');
+    button.onclick=()=>{
+      if(selected){
+        selected.classList.remove('chosen');
+        selected.setAttribute('aria-pressed','false');
+      }
+      selected=button;
+      selected.classList.add('chosen');
+      selected.setAttribute('aria-pressed','true');
+      const detail=$('day');
+      detail.replaceChildren(cell('strong',fmt(d,{dateStyle:'long'})));
+      counts.forEach((v,i)=>{
+        const stat=cell('span',labels[i],'day-stat tone'+i);
+        stat.append(cell('b',value(counts,i)));
+        detail.append(stat);
+      });
+    };
+    column.append(button);
+    if(n||!initial)initial=button;
+  }
+  initial?.onclick();
+  $('summary').textContent='Действий: '+total+' · Активных дней: '+active+' · Выберите день для подробностей';
+  $('grid').replaceChildren();
+  labels.forEach((label,i)=>{
+    const card=cell('article','');
+    card.append(cell('div',label,'metric'),cell('div',value(totals,i),'number '+['violet','blue','success','failed'][i]));
+    glassUI.decorate(card,i,[...months.values()].map(bucket=>bucket[i]));
+    $('grid').append(card);
+  });
+  $('rows').replaceChildren();
+  for(const [month,counts] of [...months].reverse()){
+    const tr=cell('tr','');
+    tr.append(cell('td',fmt(new Date(month+'-01'),{month:'long',year:'numeric'})));
+    counts.forEach((_,i)=>tr.append(cell('td',value(counts,i))));
+    $('rows').append(tr);
+  }
+}
+$('kind').onchange=paint;
+async function load(e){
+  e?.preventDefault();
+  if($('apply').disabled)return;
+  const from=$('from').value,to=$('to').value;
+  const params=new URLSearchParams({from,to,user:$('login').value.trim(),email:$('email').value.trim()});
+  $('results').hidden=true;
+  $('error').hidden=true;
+  $('status').textContent='Собираем историю проекта…';
+  $('apply').disabled=true;
+  try{
+    if(from>to || Date.parse(to)-Date.parse(from)>365*dayMs)throw Error('Выберите период от 1 до 366 дней');
+    const query=params.toString();
+    if(window.__TAURI__)response=await window.__TAURI__.core.invoke('activity',{query});
+    else{
+      const r=await gitLabFetch('/api/activity?'+query);
+      response=await r.json();
+      if(!r.ok)throw Error(response.error);
+    }
+    start=Date.parse(from);end=Date.parse(to);
+    $('connection').textContent=response.demo?'Демо · Подключить GitLab':'GitLab';
+    $('project').textContent=response.project;
+    $('status').textContent='@'+response.user+' · '+from+' — '+to+' · UTC';
+    $('kind').value='-1';
+    $('kind').options[1].disabled=!response.hasEmail;
+    if(!response.hasEmail){
+      $('error').textContent='Email автора недоступен. Укажите его в фильтре для подсчёта коммитов. Календарь пока учитывает только MR.';
+      $('error').hidden=false;
+      $('advanced').open=true;
+    }
+    paint();
+    $('results').hidden=false;
+  }catch(err){
+    $('status').textContent='Не удалось загрузить статистику';
+    $('error').textContent=err.message||String(err);
+    $('error').hidden=false;
+  }finally{$('apply').disabled=false}
+}
+$('filters').onsubmit=load;
+preset();
+load();
