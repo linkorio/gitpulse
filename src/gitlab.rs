@@ -32,6 +32,33 @@ fn api_url(host: &str) -> Result<String, String> {
     Ok(format!("{}/api/v4", url.as_str().trim_end_matches('/')))
 }
 
+fn gitlab_client(headers: HeaderMap, proxy: &str) -> Result<Client, String> {
+    let mut builder = Client::builder()
+        .https_only(true)
+        .default_headers(headers)
+        .redirect(Policy::none())
+        .timeout(Duration::from_secs(15));
+    if !proxy.trim().is_empty() {
+        let error = "Проверьте GITPULSE_PROXY. Пример адреса без логина и пароля — socks5h://127.0.0.1:1080.";
+        let url = Url::parse(proxy.trim()).map_err(|_| error)?;
+        if !matches!(url.scheme(), "socks5h" | "socks5" | "http" | "https")
+            || url.host_str().is_none()
+            || url.port_or_known_default().unwrap_or(0) == 0
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || !matches!(url.path(), "" | "/")
+            || url.query().is_some()
+            || url.fragment().is_some()
+        {
+            return Err(error.into());
+        }
+        builder = builder.proxy(reqwest::Proxy::https(url).map_err(|_| error)?);
+    }
+    builder
+        .build()
+        .map_err(|_| "Не удалось настроить HTTPS-клиент GitLab.".into())
+}
+
 impl Source {
     pub fn from_env() -> Result<Option<Self>, String> {
         let vars = ["GITLAB_URL", "GITLAB_PROJECT_ID", "GITLAB_TOKEN"]
@@ -62,12 +89,12 @@ impl Source {
         secret.set_sensitive(true);
         let mut headers = HeaderMap::new();
         headers.insert("private-token", secret);
-        let client = Client::builder()
-            .default_headers(headers)
-            .redirect(Policy::none())
-            .timeout(Duration::from_secs(15))
-            .build()
-            .map_err(|_| "TLS setup failed")?;
+        let proxy = match env::var("GITPULSE_PROXY") {
+            Ok(value) => value,
+            Err(env::VarError::NotPresent) => String::new(),
+            Err(_) => return Err("Проверьте кодировку GITPULSE_PROXY.".into()),
+        };
+        let client = gitlab_client(headers, &proxy)?;
         Ok(Self {
             client,
             api,
@@ -157,11 +184,65 @@ mod tests {
     use super::*;
     #[test]
     fn https_client_builds_without_manual_tls_setup() {
-        let client = Client::builder().https_only(true).build().unwrap();
+        let client = gitlab_client(HeaderMap::new(), "").unwrap();
         client
             .get("https://example.org/api/v4/projects")
             .build()
             .unwrap();
+    }
+
+    #[test]
+    fn invalid_proxy_never_falls_back_or_echoes_credentials() {
+        for proxy in [
+            "127.0.0.1:1080",
+            "ftp://localhost",
+            "socks5h://localhost:0",
+            "http://user:private@example.invalid:8080",
+            "http://localhost/?private",
+        ] {
+            let error = gitlab_client(HeaderMap::new(), proxy).unwrap_err();
+            assert!(error.contains("GITPULSE_PROXY") && !error.contains("private"));
+        }
+    }
+
+    #[test]
+    fn socks5h_forwards_gitlab_hostname_to_proxy() {
+        use tokio::{
+            io::{AsyncReadExt, AsyncWriteExt},
+            net::TcpListener,
+        };
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let proxy = format!("socks5h://{}", listener.local_addr().unwrap());
+                let client = gitlab_client(HeaderMap::new(), &proxy).unwrap();
+                let request = client.get("https://gitlab.invalid/api/v4/user").send();
+                let handshake = async {
+                    let (mut socket, _) = listener.accept().await.unwrap();
+                    let mut greeting = [0; 3];
+                    socket.read_exact(&mut greeting).await.unwrap();
+                    assert_eq!(greeting, [5, 1, 0]);
+                    socket.write_all(&[5, 0]).await.unwrap();
+                    let mut connect = [0; 5];
+                    socket.read_exact(&mut connect).await.unwrap();
+                    assert_eq!(connect, [5, 1, 0, 3, 14]);
+                    let mut host = [0; 14];
+                    socket.read_exact(&mut host).await.unwrap();
+                    assert_eq!(&host, b"gitlab.invalid");
+                    assert_eq!(socket.read_u16().await.unwrap(), 443);
+                };
+                tokio::time::timeout(
+                    Duration::from_secs(5),
+                    futures::future::join(handshake, request),
+                )
+                .await
+                .expect("Прокси не получил запрос")
+                .1
+                .unwrap_err();
+            });
     }
 
     #[test]
