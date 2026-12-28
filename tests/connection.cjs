@@ -2,38 +2,53 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
-const script=new vm.Script(fs.readFileSync('ui/connection.js','utf8')+'\ngitLabFetch;');
+const script=new vm.Script(fs.readFileSync('ui/team.js','utf8')+'\n'+fs.readFileSync('ui/connection.js','utf8')+'\ngitLabFetch;');
 
 async function check(desktop){
-  let saved=null, last, fail=false;
-  let defaults=null;
+  let saved=null, last, fail=false, sessions=[];
+  function setSessions(list){
+    sessions=list;
+    saved=list[0]||null;
+  }
+  const store=new Map();
+  const defaults='gitpulse-connection-defaults';
+  const roster='gitpulse-roster:https://gitlab.invalid';
+  const team={members:{alex:['demo@example.org']}};
+  let exported;
   const localStorage={
-    getItem:()=>defaults,
-    setItem:(key,value)=>{
-      assert.equal(key,'gitpulse-connection-defaults');
-      defaults=value;
-    },
-    removeItem:()=>{defaults=null}
+    getItem:key=>store.get(key)??null,
+    setItem:(key,value)=>store.set(key,value),
+    removeItem:key=>store.delete(key)
   };
   const sessionStorage={
-    getItem:()=>JSON.stringify(saved),
-    setItem:(_,value)=>{saved=JSON.parse(value)},
-    removeItem:key=>{if(key==='gitpulse-connection')saved=null}
+    getItem:key=>key==='gitpulse-connection'?JSON.stringify(sessions):null,
+    setItem:(_,value)=>setSessions([JSON.parse(value)].flat()),
+    removeItem:key=>{if(key==='gitpulse-connection')setSessions([])}
   };
   const core={async invoke(name,args){
-    if(name==='connection_settings')return saved;
-    if(name==='disconnect'){saved=null;return}
+    if(name==='connection_settings')return sessions;
+    if(name==='switch_connection'){
+      setSessions([sessions.find(s=>s.host===args.host),...sessions.filter(s=>s.host!==args.host)]);
+      return;
+    }
+    if(name==='save_settings'){exported=args.text;return 'settings.json'}
+    if(name==='disconnect'){if(fail)throw Error();assert.equal(args.host,saved.host);setSessions(sessions.slice(1));return}
     assert.equal(name,'connect');
     last=args.proxy;
     if(fail)throw 'Ошибка подключения';
-    saved={host:args.host,proxy:args.proxy};
+    setSessions([{host:args.host,proxy:args.proxy},...sessions.filter(s=>s.host!==args.host)]);
   }};
-  async function fetch(path,{headers}){
+  async function fetch(path,{headers,method}){
+    if(path==='/api/disconnect'){
+      assert.equal(method,'POST');
+      assert.equal(headers['X-GitLab-Token'],'test');
+    }
     last=headers['X-GitLab-Proxy'];
     return {ok:!fail,json:async()=>({error:'Ошибка подключения'})};
   }
   async function load(){
-    const address={},secret={},fields={},disconnect={},forget={},message={};
+    const picker={replaceChildren(){},add(){}},add={},address={focus(){}},secret={},fields={},disconnect={},forget={},message={};
+    const backup={},file={},back={focus(){}},clear={},warning={},credentials={};
     const controls={
       useProxy:{checked:false},protocol:{value:'socks5h'},proxyHost:{value:'127.0.0.1',focus(){}},
       port:{valueAsNumber:1080},dns:{checked:true,parentElement:{}}
@@ -41,20 +56,24 @@ async function check(desktop){
     const form={
       reset(){},elements:Object.assign([address,secret,fields,...Object.values(controls)],controls),
       querySelectorAll:()=>[address,secret],
-      querySelector:s=>({fieldset:fields,'.disconnect':disconnect,'.forget':forget,'[role=alert]':message}[s]||{})
+      querySelector:s=>({fieldset:fields,'.servers':picker,'.add-server':add,'.backup':backup,'.back':back,'.clear':clear,'.warning':warning,
+        '.credentials':credentials,'[type=file]':file,'.disconnect':disconnect,'.forget':forget,'[role=alert]':message}[s]||{})
     };
     const dialog={setAttribute(){},querySelector:()=>form};
-    const document={body:{append(){}},getElementById:()=>({}),createElement:()=>dialog};
+    const document={body:{append(){}},getElementById:()=>({dataset:{}}),createElement:name=>name==='a'?{click(){}}:dialog};
+    class TestURL extends URL{
+      static createObjectURL(blob){exported=blob.text();return 'blob:test'}
+    }
     const request=script.runInNewContext({tr:text=>text,i18n:{locale:'ru-RU',template(){},error:text=>text},window:desktop?{__TAURI__:{core}}:{},document,
-      localStorage,sessionStorage,location:{reload(){}},fetch,URL});
+      localStorage,sessionStorage,location:{reload(){}},fetch,URL:TestURL,Option:class{},Blob,setTimeout:()=>{}});
     await Promise.resolve();
     await Promise.resolve();
-    const submit=()=>{
-      address.value='https://gitlab.invalid';
+    const submit=(url='https://gitlab.invalid')=>{
+      address.value=url;
       secret.value='test';
       return form.onsubmit({preventDefault(){}});
     };
-    return {...controls,address,secret,forget,fields,submit,disconnect,message,request};
+    return {...controls,picker,add,backup,file,back,clear,warning,address,secret,forget,fields,submit,disconnect,message,request};
   }
   let ui=await load();
   assert.ok(ui.fields.disabled && ui.fields.hidden);
@@ -67,13 +86,86 @@ async function check(desktop){
   await ui.submit();
   const proxy='socks5h://127.0.0.1:1080';
   assert.equal(last,proxy);
-  assert.deepEqual(JSON.parse(defaults),{host:'https://gitlab.invalid',proxy});
-  await ui.disconnect.onclick();
+  assert.deepEqual(JSON.parse(store.get(defaults)),{host:'https://gitlab.invalid',proxy});
   ui=await load();
+  store.set(roster,JSON.stringify(team));
+  store.set('gitpulse-roster:https://other.invalid','other');
+  ui.disconnect.onclick();
+  assert.ok(!ui.warning.hidden);
+  ui.back.onclick();
+  assert.ok(saved && ui.warning.hidden && store.has(roster));
+  ui.disconnect.onclick();
+  await ui.backup.onclick();
+  const json=await exported;
+  assert.deepEqual(JSON.parse(json),{version:2,host:'https://gitlab.invalid',proxy,teams:[{name:'Основная',roster:team}]});
+  fail=true;
+  await ui.clear.onclick();
+  assert.ok(saved && store.has(roster));
+  fail=false;
+  await ui.clear.onclick();
+  assert.equal(saved,null);
+  assert.ok(!store.has(roster)&&!store.has(defaults));
+  assert.equal(store.get('gitpulse-roster:https://other.invalid'),'other');
+  ui=await load();
+  const restore=async text=>{
+    ui.file.files=[new Blob([text])];
+    await ui.file.onchange();
+  };
+  await restore(json.replace('https://','http://'));
+  assert.equal(ui.address.value,'');
+  await restore(json);
+  assert.ok(!store.has(roster)&&!saved);
   assert.equal(ui.address.value,'https://gitlab.invalid');
-  assert.ok(!ui.secret.value && ui.disconnect.hidden && !ui.forget.hidden);
+  assert.ok(!ui.secret.value && ui.disconnect.hidden && ui.forget.hidden);
   assert.ok(ui.useProxy.checked && ui.dns.checked);
+  fail=true;
   await ui.submit();
+  assert.ok(!store.has(roster));
+  fail=false;
+  await ui.submit();
+  assert.deepEqual(JSON.parse(store.get(roster))[0].roster,team);
+  const a=saved.host,b=a+'/second';
+  store.set('gitpulse-project:'+a,'21');
+  store.set('gitpulse-project:'+b,'42');
+  ui=await load();
+  ui.add.onclick();
+  assert.equal(ui.address.value,'');
+  assert.equal(ui.useProxy.checked,false);
+  await ui.submit(b);
+  assert.deepEqual(sessions.map(s=>s.host),[b,a]);
+  assert.ok(!store.get(defaults).includes('test'));
+  const secondTeams=[{name:'A',roster:team},{name:'B',roster:{members:{sam:['s@example.org']}}}];
+  store.set('gitpulse-roster:'+b,JSON.stringify(secondTeams));
+  ui=await load();
+  await ui.backup.onclick();
+  const secondFile=await exported;
+  assert.deepEqual(JSON.parse(secondFile),{version:2,host:b,proxy:null,teams:secondTeams});
+  ui.picker.value=a;
+  await ui.picker.onchange();
+  assert.equal(saved.host,a);
+  assert.equal(saved.proxy,proxy);
+  ui=await load();
+  ui.picker.value=b;
+  await ui.picker.onchange();
+  ui=await load();
+  ui.disconnect.onclick();
+  await ui.clear.onclick();
+  assert.equal(saved.host,a);
+  assert.equal(saved.proxy,proxy);
+  assert.ok(!store.has('gitpulse-roster:'+b));
+  assert.ok(!store.has('gitpulse-project:'+b));
+  assert.equal(store.get('gitpulse-project:'+a),'21');
+  assert.deepEqual(JSON.parse(store.get(roster))[0].roster,team);
+  ui=await load();
+  ui.add.onclick();
+  await restore(secondFile);
+  assert.equal(ui.address.value,b);
+  await ui.submit(b);
+  assert.deepEqual(JSON.parse(store.get('gitpulse-roster:'+b)),secondTeams);
+  ui=await load();
+  ui.disconnect.onclick();
+  await ui.clear.onclick();
+  assert.equal(saved.host,a);
   ui=await load();
   assert.ok(ui.useProxy.checked && ui.dns.checked);
   if(!desktop){
@@ -86,7 +178,7 @@ async function check(desktop){
   await ui.submit();
   assert.equal(last,'socks5://127.0.0.1:1080');
   assert.equal(saved.proxy,proxy);
-  assert.equal(JSON.parse(defaults).proxy,proxy);
+  assert.equal(JSON.parse(store.get(defaults)).proxy,proxy);
   assert.equal(ui.message.textContent,'Ошибка подключения');
   fail=false;
   ui.protocol.value='http';
@@ -103,14 +195,17 @@ async function check(desktop){
   ui.useProxy.onchange();
   await ui.submit();
   assert.equal(last,undefined);
-  await ui.disconnect.onclick();
+  ui=await load();
+  ui.disconnect.onclick();
+  await ui.clear.onclick();
   assert.equal(saved,null);
-  assert.deepEqual(JSON.parse(defaults),{host:'https://gitlab.invalid'});
+  assert.ok(!store.has(defaults));
+  store.set(defaults,JSON.stringify({host:'https://gitlab.invalid'}));
   ui=await load();
   await ui.forget.onclick();
-  assert.equal(defaults,null);
+  assert.ok(!store.has(defaults));
   assert.equal(ui.address.value,'');
-  defaults='broken';
+  store.set(defaults,'broken');
   ui=await load();
   assert.equal(ui.address.value,'');
 }

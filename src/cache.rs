@@ -7,9 +7,26 @@ use std::{
     env, fs,
     io::{self, BufWriter, Write},
     path::{Path, PathBuf},
+    sync::{Arc, LazyLock, Mutex, RwLock, Weak},
 };
 
-pub(crate) struct History(String);
+// Веб-сервер создаёт новый Source для каждого запроса. Запросы одного
+// подключения разделяют разрешение записи до момента отключения.
+type Gate = RwLock<bool>;
+static SESSIONS: LazyLock<Mutex<BTreeMap<String, Weak<Gate>>>> = LazyLock::new(Default::default);
+
+pub(crate) struct History {
+    key: String,
+    gate: Arc<Gate>,
+}
+
+fn roots() -> impl Iterator<Item = PathBuf> {
+    env::current_exe()
+        .ok()
+        .and_then(|exe| location(&exe))
+        .into_iter()
+        .chain(user_cache())
+}
 
 fn location(exe: &Path) -> Option<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -53,29 +70,63 @@ fn namespace(api: &str, token: &str) -> String {
 
 impl History {
     pub fn new(api: &str, token: &str) -> Self {
-        Self(namespace(api, token))
+        let key = namespace(api, token);
+        let mut sessions = SESSIONS.lock().unwrap();
+        sessions.retain(|_, entry| entry.strong_count() > 0);
+        let entry = sessions.entry(key.clone()).or_default();
+        let gate = entry.upgrade().unwrap_or_else(|| Arc::new(Gate::new(true)));
+        *entry = Arc::downgrade(&gate);
+        Self { key, gate }
     }
 
     pub fn project(&self, id: u64) -> Store {
-        let path = env::current_exe()
-            .ok()
-            .and_then(|exe| location(&exe))
-            .into_iter()
-            .chain(user_cache())
-            .map(|base| base.join(&self.0))
-            .find(|dir| {
-                let mut builder = fs::DirBuilder::new();
-                builder.recursive(true);
-                #[cfg(unix)]
-                std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-                builder.create(dir).is_ok()
-            });
-        Store(path.map(|dir| dir.join(id.to_string())))
+        self.project_in(id, roots())
+    }
+
+    fn project_in(&self, id: u64, dirs: impl Iterator<Item = PathBuf>) -> Store {
+        let enabled = self.gate.read().unwrap();
+        if !*enabled {
+            return Store::default();
+        }
+        let path = dirs.map(|base| base.join(&self.key)).find(|dir| {
+            let mut builder = fs::DirBuilder::new();
+            builder.recursive(true);
+            #[cfg(unix)]
+            std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+            builder.create(dir).is_ok()
+        });
+        Store(path.map(|dir| dir.join(id.to_string())), self.gate.clone())
+    }
+
+    fn clear(&self, dirs: impl Iterator<Item = PathBuf>) -> io::Result<()> {
+        let mut sessions = SESSIONS.lock().unwrap();
+        let mut enabled = self.gate.write().unwrap();
+        if !*enabled {
+            return Ok(());
+        }
+        for dir in dirs {
+            let path = dir.join(&self.key);
+            match fs::remove_dir_all(path) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+        }
+        *enabled = false;
+        sessions.remove(&self.key);
+        Ok(())
+    }
+}
+
+impl crate::Source {
+    pub fn clear_history(&self) -> Result<(), String> {
+        self.history.clear(roots()).map_err(|_| {
+            "Не удалось очистить кэш. Закройте другие окна GitPulse и повторите попытку.".into()
+        })
     }
 }
 
 #[derive(Default)]
-pub(crate) struct Store(pub(crate) Option<PathBuf>);
+pub(crate) struct Store(Option<PathBuf>, Arc<Gate>);
 pub(crate) type Stats = BTreeMap<String, [u64; 2]>;
 
 #[derive(Serialize, Deserialize)]
@@ -181,7 +232,16 @@ fn read_stats(path: &Path) -> Stats {
 }
 
 impl Store {
+    #[cfg(test)]
+    pub fn for_test(path: PathBuf) -> Self {
+        Self(Some(path), Arc::new(Gate::new(true)))
+    }
+
     pub fn load(&self) -> (Data, Stats) {
+        let enabled = self.1.read().unwrap();
+        if !*enabled {
+            return Default::default();
+        }
         let Some(path) = &self.0 else {
             return Default::default();
         };
@@ -218,7 +278,8 @@ impl Store {
     }
 
     pub fn save(&self, delta: Data) {
-        if delta.days.is_empty() && delta.merges.is_empty() {
+        let enabled = self.1.read().unwrap();
+        if !*enabled || (delta.days.is_empty() && delta.merges.is_empty()) {
             return;
         }
         let _ = self.update(delta);
@@ -226,7 +287,9 @@ impl Store {
 
     // Добавляем только полученную порцию, без перезаписи всего года на каждый SHA.
     pub fn save_stats(&self, stats: Stats) {
-        if let Some(base) = &self.0
+        let enabled = self.1.read().unwrap();
+        if *enabled
+            && let Some(base) = &self.0
             && !stats.is_empty()
         {
             let _ = append_stats(&base.with_extension("stats"), &stats);
@@ -249,6 +312,35 @@ fn append_stats(path: &Path, stats: &Stats) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn disconnect_invalidates_pending_writes_and_preserves_other_sessions() {
+        let root = env::temp_dir().join(format!(
+            "gitpulse-logout-{}-{}",
+            std::process::id(),
+            Timestamp::now().as_nanosecond()
+        ));
+        let dirs = || [root.join("primary"), root.join("fallback")].into_iter();
+        let session = || History::new("https://one.invalid/api/v4", "demo-cache");
+        let first = session();
+        let pending = session();
+        let other = History::new("https://two.invalid/api/v4", "demo-cache");
+        let stats = || Stats::from([("abc".into(), [1, 2])]);
+        let old = pending.project_in(1, dirs());
+        old.save_stats(stats());
+        first.project_in(2, dirs().skip(1)).save_stats(stats());
+        let untouched = other.project_in(1, dirs());
+        untouched.save_stats(stats());
+        first.clear(dirs()).unwrap();
+        assert!(dirs().all(|dir| !dir.join(&first.key).exists()));
+        assert_eq!(untouched.load().1, stats());
+        let fresh = session().project_in(1, dirs());
+        old.save_stats(stats());
+        pending.project_in(1, dirs()).save_stats(stats());
+        assert!(fresh.load().1.is_empty());
+        fresh.save_stats(stats());
+        assert_eq!(fresh.load().1, stats());
+        fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn dates_expire_and_today_is_always_live() {
         let now = "2025-01-01T01:00:00Z".parse::<Timestamp>().unwrap();

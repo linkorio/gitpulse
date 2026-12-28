@@ -694,7 +694,7 @@ mod tests {
             std::process::id(),
             Timestamp::now().as_nanosecond()
         ));
-        let store = Store(Some(base.clone()));
+        let store = Store::for_test(base.clone());
         let now = "2025-01-03T11:00:00Z".parse::<Timestamp>().unwrap();
         let calls = std::cell::RefCell::new(Vec::new());
         let load = |range: &str, version: u32, fail: bool| {
@@ -729,7 +729,7 @@ mod tests {
                 &f,
                 true,
                 |v, o| a.ingest(&f, 1, v, o),
-                &Store(Some(base.clone())),
+                &Store::for_test(base.clone()),
                 now,
             ))
             .unwrap();

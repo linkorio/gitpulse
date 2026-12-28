@@ -33,6 +33,10 @@
 <dialog id="rosterDialog" aria-labelledby="rosterTitle">
   <form id="rosterForm" autocomplete="off">
     <div class="bar"><h2 id="rosterTitle">Состав команды</h2><button type="button" id="cancelRoster" aria-label="Закрыть">×</button></div>
+    <div class="tools">
+      <label id="nameField">Название команды<input id="teamName" type="text" maxlength="80" placeholder="Основная"></label>
+      <button id="newTeam" type="button">+ Новая команда</button>
+    </div>
     <small>Логин GitLab нужен для учёта MR, почта автора — для коммитов. Несколько адресов укажите через запятую.</small>
     <label id="fileChoice" hidden><input type="checkbox" id="useFile"> Дополнить состав из team.json</label>
     <small id="fileNote" hidden>Здесь видны только дополнительные адреса. Снимите флажок, чтобы задать отдельный состав.</small>
@@ -47,7 +51,7 @@
       <button type="button" id="moreAuthors">Показать ещё</button>
       <small id="authorFeedback" role="status"></small>
     </details>
-    <small>Логины и почта сохраняются на этом устройстве для текущего адреса GitLab. Сброс удалит локальный список и вернёт состав из файла, если он есть.</small>
+    <small>Сброс удалит только выбранную команду. Если других команд нет, GitPulse снова использует team.json при его наличии.</small>
     <div id="rosterError" role="alert" hidden></div>
     <div class="tools"><button type="button" id="resetRoster">Сбросить состав</button><button class="primary" type="submit">Применить</button></div>
   </form>
@@ -59,6 +63,7 @@
 </div></template>
 <div class="selectors">
 <nav class="segments" aria-label="Отчёт"><button id="annual" aria-current="true">Итоги года</button><button id="monitor">Мониторинг</button></nav>
+<label id="teamBox" hidden>Команда<select id="teamPicker"></select></label>
 <label id="yearBox">Год<select id="year"></select></label>
 <label id="windowBox" hidden>Период<select id="windowSize"><option value="7">7 дней</option><option value="30" selected>30 дней</option><option value="90">90 дней</option></select></label>
 <label id="endBox" hidden>По дату<input id="end" type="date" min="1971-01-01"></label>

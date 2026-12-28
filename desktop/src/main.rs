@@ -1,23 +1,53 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod export;
-use export::save_csv;
+use export::{save_csv, save_settings};
 use gitpulse::Source;
 use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
 struct Connection {
     initial: Arc<Option<Source>>,
-    active: Mutex<Option<Arc<Option<Source>>>>,
+    // Активный сервер идёт первым. При отключении возвращаемся к предыдущему.
+    sessions: Mutex<Vec<Arc<Option<Source>>>>,
 }
 
 impl Connection {
     fn current(&self) -> Arc<Option<Source>> {
-        self.active
+        self.sessions
             .lock()
             .unwrap()
-            .clone()
+            .first()
+            .cloned()
             .unwrap_or_else(|| self.initial.clone())
+    }
+
+    fn activate(&self, candidate: Source) {
+        let mut sessions = self.sessions.lock().unwrap();
+        sessions.retain(|entry| entry.as_ref().as_ref().unwrap().host() != candidate.host());
+        sessions.insert(0, Arc::new(Some(candidate)));
+    }
+
+    fn select(&self, host: &str) -> Result<(), String> {
+        let mut sessions = self.sessions.lock().unwrap();
+        let index = sessions
+            .iter()
+            .position(|entry| entry.as_ref().as_ref().unwrap().host() == host)
+            .ok_or("Подключение не найдено.")?;
+        sessions[..=index].rotate_right(1);
+        Ok(())
+    }
+
+    fn remove(&self, host: &str) -> Result<(), String> {
+        let mut sessions = self.sessions.lock().unwrap();
+        let client = sessions
+            .first()
+            .and_then(|s| s.as_ref().as_ref())
+            .filter(|s| s.host() == host)
+            .ok_or("Подключение изменилось. Обновите окно.")?;
+        client.clear_history()?;
+        sessions.remove(0);
+        Ok(())
     }
 }
 
@@ -30,15 +60,25 @@ async fn connect(
 ) -> Result<(), String> {
     let candidate = Source::with_proxy(&host, &token, None, proxy.as_deref())?;
     candidate.verify().await?;
-    *source.active.lock().unwrap() = Some(Arc::new(Some(candidate)));
+    source.activate(candidate);
     Ok(())
 }
 
 #[tauri::command]
-fn connection_settings(source: tauri::State<'_, Connection>) -> Option<serde_json::Value> {
-    let active = source.active.lock().unwrap();
-    let candidate = active.as_deref()?.as_ref()?;
-    Some(serde_json::json!({"host":candidate.host(),"proxy":candidate.session_proxy()}))
+fn connection_settings(source: tauri::State<'_, Connection>) -> Vec<serde_json::Value> {
+    source
+        .sessions
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|s| s.as_ref().as_ref())
+        .map(|s| serde_json::json!({"host":s.host(),"proxy":s.session_proxy()}))
+        .collect()
+}
+
+#[tauri::command]
+fn switch_connection(source: tauri::State<'_, Connection>, host: String) -> Result<(), String> {
+    source.select(&host)
 }
 
 #[tauri::command]
@@ -51,8 +91,26 @@ fn team_host(source: tauri::State<'_, Connection>) -> Option<String> {
 }
 
 #[tauri::command]
-fn disconnect(source: tauri::State<'_, Connection>) {
-    *source.active.lock().unwrap() = None;
+fn disconnect(source: tauri::State<'_, Connection>, host: String) -> Result<(), String> {
+    source.remove(&host)
+}
+
+#[test]
+fn disconnect_only_selected_server() {
+    let state = Connection::default();
+    let a = "https://gitlab.invalid/one";
+    let b = "https://gitlab.invalid/two";
+    for host in [a, b, a] {
+        state.activate(Source::new(host, "multi-session-demo", None).unwrap());
+    }
+    assert_eq!(state.sessions.lock().unwrap().len(), 2);
+    let retained = state.current();
+    assert!(state.select("https://other.invalid").is_err());
+    state.select(b).unwrap();
+    assert!(state.remove(a).is_err());
+    state.remove(b).unwrap();
+    assert!(Arc::ptr_eq(&retained, &state.current()));
+    assert!(state.select(b).is_err());
 }
 
 #[tauri::command]
@@ -134,9 +192,11 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             page_templates,
+            save_settings,
             connect,
             disconnect,
             connection_settings,
+            switch_connection,
             team_host,
             dashboard,
             activity,

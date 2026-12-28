@@ -28,7 +28,7 @@ function save(){
 }
 function render(){
   if(!data||drag)return;
-  $('connection').textContent=data.demo?tr('Демо · Подключить GitLab'):tr('GitLab · подключено');
+  $('connection').textContent=data.demo?tr('Демо · Подключить GitLab'):'GitLab';
   grid.innerHTML=layout.widgets.map(widget).join('');
   Array.from(grid.children).forEach((card,i)=>{
     const key=layout.widgets[i];
@@ -184,10 +184,11 @@ async function listProjects(force){
   const params=new URLSearchParams(view.search);
   const linked=params.get('project');
   let saved;
-  try {saved=localStorage.getItem('gitpulse-project-'+demo)}catch{}
+  const projectKey=demo?'gitpulse-project-true':'gitpulse-project:'+await teamHost();
+  try {saved=localStorage.getItem(projectKey)}catch{}
   projectGroups.configure(projects,groupPicker,params.get('group')||'');
   fillProjects(linked||saved);
-  picker.dataset.key='gitpulse-project-'+demo;
+  picker.dataset.key=projectKey;
 }
 async function refresh(force=false){
   const version=++generation;

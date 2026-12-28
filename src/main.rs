@@ -140,7 +140,8 @@ async fn handle(mut socket: TcpStream, source: &Option<Source>) -> io::Result<()
             {
                 let path = request.path.unwrap_or("");
                 let length = match request.method {
-                    Some("GET") => 0,
+                    Some("POST") if path == "/api/disconnect" => 0,
+                    Some("GET") if path.split('?').next() != Some("/api/disconnect") => 0,
                     Some("POST") if path.split('?').next() == Some("/api/team") => {
                         let Some(len) = roster_length(request.headers) else {
                             return respond(
@@ -217,8 +218,9 @@ async fn handle(mut socket: TcpStream, source: &Option<Source>) -> io::Result<()
             )
             .await;
         }
-        "/api/connect" => {
+        "/api/connect" | "/api/disconnect" => {
             let result = match custom.as_ref() {
+                Some(candidate) if route == "/api/disconnect" => candidate.clear_history(),
                 Some(candidate) => candidate.verify().await,
                 None => Err("Укажите адрес и токен GitLab.".into()),
             };
@@ -311,6 +313,35 @@ fn roster_length(headers: &[httparse::Header]) -> Option<usize> {
         }
     }
     length.filter(|n| json && (1..=1024 * 1024).contains(n))
+}
+
+#[test]
+fn disconnect_requires_post_and_explicit_session() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let headers = "X-GitLab-Host: https://logout.invalid\r\nX-GitLab-Token: demo-disconnect\r\n";
+        for (method, extra, status) in [
+            ("GET", headers, "403"),
+            ("POST", "", "400"),
+            ("POST", "X-GitLab-Host: https://logout.invalid\r\n", "400"),
+            ("POST", headers, "200"),
+        ] {
+            let mut client = TcpStream::connect(addr).await.unwrap();
+            let (socket, _) = listener.accept().await.unwrap();
+            let request = format!("{method} /api/disconnect HTTP/1.1\r\nHost: {addr}\r\n{extra}Content-Length: 0\r\n\r\n");
+            client.write_all(request.as_bytes()).await.unwrap();
+            handle(socket, &None).await.unwrap();
+            let mut response = String::new();
+            client.read_to_string(&mut response).await.unwrap();
+            assert!(response.starts_with(&format!("HTTP/1.1 {status} ")));
+            assert!(!response.contains("demo-disconnect"));
+        }
+    });
 }
 
 #[test]

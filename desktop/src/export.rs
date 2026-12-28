@@ -36,15 +36,17 @@ fn write_csv(path: &Path, text: &str, overwrite: bool) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn choose_file(owner: isize, name: &str) -> Result<Option<std::path::PathBuf>, String> {
+fn choose_file(owner: isize, name: &str, ext: &str) -> Result<Option<std::path::PathBuf>, String> {
     use std::{ffi::OsString, os::windows::ffi::OsStringExt};
     use windows_sys::Win32::UI::Controls::Dialogs::*;
     let mut buffer = vec![0u16; 32768];
     for (out, ch) in buffer.iter_mut().zip(name.encode_utf16()) {
         *out = ch
     }
-    let filter: Vec<_> = "CSV (*.csv)\0*.csv\0\0".encode_utf16().collect();
-    let extension: Vec<_> = "csv\0".encode_utf16().collect();
+    let filter: Vec<_> = format!("{} (*.{ext})\0*.{ext}\0\0", ext.to_uppercase())
+        .encode_utf16()
+        .collect();
+    let extension: Vec<_> = format!("{ext}\0").encode_utf16().collect();
     let mut options = OPENFILENAMEW {
         lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
         hwndOwner: owner as _,
@@ -84,6 +86,33 @@ pub async fn save_csv(
     text: String,
 ) -> Result<Option<String>, String> {
     validate_name(&name)?;
+    save_file(window, name, text, "csv").await
+}
+
+#[tauri::command]
+pub async fn save_settings(
+    window: tauri::WebviewWindow,
+    text: String,
+) -> Result<Option<String>, String> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    save_file(
+        window,
+        format!("gitpulse-settings-{stamp}.json"),
+        text,
+        "json",
+    )
+    .await
+}
+
+async fn save_file(
+    window: tauri::WebviewWindow,
+    name: String,
+    text: String,
+    ext: &'static str,
+) -> Result<Option<String>, String> {
     #[cfg(windows)]
     let owner = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
     #[cfg(not(windows))]
@@ -93,12 +122,30 @@ pub async fn save_csv(
     };
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(windows)]
-        let Some(path) = choose_file(owner, &name)? else {
+        let Some(path) = choose_file(owner, &name, ext)? else {
             return Ok(None);
         };
         #[cfg(not(windows))]
         let path = folder.join(name);
-        write_csv(&path, &text, cfg!(windows))?;
+        if ext == "csv" {
+            write_csv(&path, &text, cfg!(windows))?;
+        } else {
+            if !path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("json"))
+            {
+                return Err("Выберите файл .json".into());
+            }
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .create_new(!cfg!(windows))
+                .open(&path)
+                .map_err(|_| "Не удалось сохранить настройки.")?;
+            file.write_all(text.as_bytes())
+                .map_err(|_| "Не удалось сохранить настройки.")?;
+        }
         Ok(Some(path.display().to_string()))
     })
     .await

@@ -147,5 +147,26 @@ async function check(desktop){
   nodes.end.onchange();
   await tick();
   assert.deepEqual(values().slice(0,6),['alex',0,1,'-1 (-100%)',0,0]);
+  nodes.editTeam.onclick();
+  nodes.newTeam.onclick();
+  nodes.teamName.value='Support';
+  nodes.rosterRows.children=[row('sam','sam@example.org')];
+  submit();
+  await tick();
+  assert.deepEqual(Object.keys(calls.at(-1).members),['sam']);
+  const teams=()=>JSON.parse(storage.get('gitpulse-roster:'+host));
+  assert.deepEqual(teams().map(t=>t.name),['Support','Основная']);
+  nodes.teamPicker.value='1';
+  nodes.teamPicker.onchange();
+  await tick();
+  assert.deepEqual(Object.keys(calls.at(-1).members),['alex']);
+  nodes.editTeam.onclick();
+  nodes.teamName.value='support';
+  submit();
+  assert.match(nodes.rosterError.textContent,/уже есть/);
+  nodes.resetRoster.onclick();
+  await tick();
+  assert.deepEqual(teams().map(t=>t.name),['Support']);
+  assert.deepEqual(Object.keys(calls.at(-1).members),['sam']);
 }
 Promise.all([check(false),check(true)]).then(()=>console.log('OK: web, Tauri'));

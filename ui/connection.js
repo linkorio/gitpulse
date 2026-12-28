@@ -12,6 +12,11 @@ const gitLabFetch=(()=>{
     <form autocomplete="off">
       <div class="bar"><h2 id="connection-title">Подключение GitLab</h2>
         <button type="button" class="cancel" aria-label="Закрыть">×</button></div>
+      <div class="credentials">
+      <label class="server-list">Серверы GitLab
+        <select class="servers"></select>
+      </label>
+      <button type="button" class="add-server" hidden>+ Подключить ещё один GitLab</button>
       <label>Адрес GitLab
         <input type="url" required autofocus placeholder="https://gitlab.example.com" maxlength="2048" spellcheck="false">
       </label>
@@ -39,11 +44,26 @@ const gitLabFetch=(()=>{
       </div>
       <small>Адрес и прокси сохраняются на этом устройстве. Токен действует только в текущем сеансе.</small>
       <button type="button" class="forget" hidden>Забыть адрес и прокси</button>
-      <div role="alert"></div>
+      <input type="file" accept=".json,application/json" hidden>
+      <button type="button" class="restore">Импорт настроек</button>
+      <small class="preview" hidden></small>
       <div class="tools">
         <button type="button" class="disconnect">Отключить</button>
         <button type="submit" class="primary">Подключить</button>
       </div>
+      </div>
+      <button type="button" class="backup" hidden>Экспорт настроек</button>
+      <section class="warning" hidden>
+        <strong>Отключиться от GitLab?</strong>
+        <bdi></bdi>
+        <p>Будут удалены подключение, адрес, прокси, все команды из формы и кэш отчётов этого подключения. Остальные серверы, файл team.json и выгрузки сохранятся.</p>
+        <small>Можно сохранить адрес, прокси и все команды в JSON без токена. В файле могут быть личные данные.</small>
+        <div class="tools">
+          <button type="button" class="back">Отмена</button>
+          <button type="button" class="clear">Отключить и очистить</button>
+        </div>
+      </section>
+      <div role="alert"></div>
     </form>`;
   i18n.template(dialog);
   document.body.append(dialog);
@@ -59,33 +79,115 @@ const gitLabFetch=(()=>{
   const message=form.querySelector('[role=alert]');
   const disconnect=form.querySelector('.disconnect');
   const submit=form.querySelector('[type=submit]');
-  function stored(){
-    try{return JSON.parse(sessionStorage.getItem(key))}
-    catch{return null}
-  }
+  const credentials=form.querySelector('.credentials');
+  const warning=form.querySelector('.warning');
+  const backup=form.querySelector('.backup');
+  const preview=form.querySelector('.preview');
+  const file=form.querySelector('[type=file]');
+  const back=form.querySelector('.back');
+  const clear=form.querySelector('.clear');
+  let active, imported, closing=false;
   const headers=({host,token,proxy})=>({'X-GitLab-Host':host,'X-GitLab-Token':token,
     ...(proxy?{'X-GitLab-Proxy':proxy}:{})});
 
   const forget=form.querySelector('.forget');
-  function defaults(){
+  function validSettings(data){
+    if(!data || typeof data.host!=='string' || data.host.length>2048)return false;
+    const url=new URL(data.host);
+    if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)return false;
+    if(data.proxy!=null){
+      if(typeof data.proxy!=='string'||!data.proxy)return false;
+      const proxy=new URL(data.proxy);
+      if(!['http:','https:','socks5:','socks5h:'].includes(proxy.protocol)||
+        proxy.username||proxy.password||proxy.search||proxy.hash||!proxy.hostname||
+        (proxy.pathname && proxy.pathname!=='/')||proxy.port==='0'||
+        (proxy.protocol.startsWith('socks')&&!proxy.port))return false;
+    }
+    return true;
+  }
+  // Первый элемент — активный. Поддерживаем и старую запись одного сервера.
+  function readList(storage,k){
     try{
-      const data=JSON.parse(localStorage.getItem(defaultsKey));
-      if(!data)return null;
-      const url=new URL(data.host);
-      if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)return null;
-      if(data.proxy){
-        const proxy=new URL(data.proxy);
-        if(!['http:','https:','socks5:','socks5h:'].includes(proxy.protocol)||
-          proxy.username||proxy.password||proxy.search||proxy.hash||!proxy.hostname)return null;
-      }
-      return data;
-    }catch{return null}
+      const data=JSON.parse(storage.getItem(k));
+      return (Array.isArray(data)?data:[data]).filter(item=>{
+        try{return validSettings(item)}catch{return false}
+      });
+    }catch{return []}
+  }
+  function writeList(storage,k,entries){
+    if(!entries.length)storage.removeItem(k);
+    else storage.setItem(k,JSON.stringify(entries.length===1?entries[0]:entries));
+  }
+  function rememberServer({host,proxy}){
+    const others=readList(localStorage,defaultsKey).filter(s=>s.host!==host);
+    writeList(localStorage,defaultsKey,[{host,proxy},...others.map(({host,proxy})=>({host,proxy}))]);
+  }
+  function forgetServer(host){
+    writeList(localStorage,defaultsKey,readList(localStorage,defaultsKey).filter(s=>s.host!==host));
+  }
+  const picker=form.querySelector('.servers');
+  const add=form.querySelector('.add-server');
+  const restore=form.querySelector('.restore');
+  let sessions=[], selected;
+  function showServer(server){
+    selected=server;
+    const current=!!active&&selected?.host===active.host;
+    secret.value='';
+    imported=null;
+    preview.hidden=true;
+    message.textContent='';
+    fill(server||{});
+    picker.value=server?.host||'';
+    address.readOnly=current;
+    disconnect.hidden=backup.hidden=!current;
+    restore.hidden=current;
+    forget.hidden=!server||!readList(localStorage,defaultsKey).some(s=>s.host===server.host);
+    add.hidden=!server;
   }
   async function render(){
-    const active=desktop?await desktop.invoke('connection_settings'):stored();
-    const saved=defaults();
-    forget.hidden=!saved;
-    const {host,proxy}=active||saved||{};
+    sessions=desktop?await desktop.invoke('connection_settings'):readList(sessionStorage,key);
+    active=sessions[0];
+    const saved=readList(localStorage,defaultsKey).filter(s=>!sessions.some(v=>v.host===s.host));
+    picker.replaceChildren();
+    for(const s of sessions)picker.add(new Option(tr('Подключён · ')+s.host,s.host));
+    for(const s of saved)picker.add(new Option(tr('Сохранён · ')+s.host,s.host));
+    picker.add(new Option(tr('Новый сервер'),''));
+    form.querySelector('.server-list').hidden=!sessions.length&&!saved.length;
+    showServer(active||saved[0]);
+    if(active){
+      trigger.dataset.server=active.host.slice(8);
+      trigger.title=active.host;
+      trigger.textContent='GitLab';
+    }
+  }
+  function reload(){
+    closing=true;
+    if(location.search)history.replaceState(null,'',location.pathname);
+    location.reload();
+  }
+  picker.onchange=async()=>{
+    const host=picker.value;
+    const target=sessions.find(s=>s.host===host);
+    if(!target||target===active){
+      showServer(target||readList(localStorage,defaultsKey).find(s=>s.host===host));
+      return;
+    }
+    closing=picker.disabled=add.disabled=disconnect.disabled=true;
+    try{
+      if(desktop)await desktop.invoke('switch_connection',{host});
+      else writeList(sessionStorage,key,[target,...sessions.filter(s=>s!==target)]);
+      reload();
+    }catch{
+      closing=picker.disabled=add.disabled=disconnect.disabled=false;
+      picker.value=active.host;
+      message.textContent=tr('Не удалось переключить сервер.');
+    }
+  };
+  add.onclick=()=>{
+    showServer(null);
+    address.focus();
+  };
+  function fill({host,proxy}){
     useProxy.checked=!!proxy;
     if(proxy){
       const url=new URL(proxy);
@@ -97,13 +199,13 @@ const gitLabFetch=(()=>{
     }
     showProxy();
     address.value=host||'';
-    disconnect.hidden=!active;
-    if(active)trigger.textContent=tr('GitLab · подключено');
   }
   render().catch(()=>{disconnect.hidden=true});
   forget.onclick=async()=>{
     try{
-      localStorage.removeItem(defaultsKey);
+      forgetServer(selected.host);
+      imported=null;
+      preview.hidden=true;
       form.reset();
       await render();
       message.textContent=tr('Сохранённые адрес и прокси удалены.');
@@ -113,19 +215,98 @@ const gitLabFetch=(()=>{
     message.textContent='';
     dialog.showModal();
   };
-  form.querySelector('.cancel').onclick=()=>dialog.close();
-  dialog.onclose=()=>{secret.value=''};
-  dialog.oncancel=e=>{if(submit.disabled)e.preventDefault()};
-  disconnect.onclick=async()=>{
+  form.querySelector('.cancel').onclick=()=>{if(!closing&&!submit.disabled)dialog.close()};
+  dialog.onclose=()=>{
+    secret.value='';
+    back.onclick();
+    showServer(active||readList(localStorage,defaultsKey)[0]);
+  };
+  dialog.oncancel=e=>{if(submit.disabled||closing)e.preventDefault()};
+  backup.onclick=async()=>{
+    if(!active)return;
+    backup.disabled=clear.disabled=true;
     try{
-      if(desktop)await desktop.invoke('disconnect');
-      else sessionStorage.removeItem(key);
+      const {host,proxy}=active;
+      const raw=localStorage.getItem('gitpulse-roster:'+host)||sessionStorage.getItem('gitpulse-roster');
+      const teams=parseTeamList(JSON.parse(raw));
+      const text=JSON.stringify({version:2,host,proxy:proxy||null,teams});
+      if(desktop){
+        if(!await desktop.invoke('save_settings',{text}))return;
+      }else{
+        const link=document.createElement('a');
+        link.download='gitpulse-settings-'+Date.now()+'.json';
+        link.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+      }
+      message.textContent=tr('Экспорт без токена. Храните файл в надёжном месте.');
+    }catch{message.textContent=tr('Не удалось сохранить настройки.')}
+    finally{backup.disabled=clear.disabled=false}
+  };
+  form.querySelector('.restore').onclick=()=>file.click();
+  file.onchange=async()=>{
+    const upload=file.files[0];
+    file.value='';
+    if(!upload||(active&&selected===active)||submit.disabled)return;
+    secret.value='';
+    imported=null;
+    preview.hidden=true;
+    fill(selected||{});
+    submit.disabled=picker.disabled=add.disabled=restore.disabled=true;
+    try{
+      if(upload.size>8*1024*1024)throw Error();
+      const data=JSON.parse(await upload.text());
+      if(![1,2].includes(data.version)||!validSettings(data)||'token' in data)throw Error();
+      const host=new URL(data.host).href.replace(/\/+$/,'');
+      if(sessions.some(s=>s.host===host))throw Error();
+      if(data.version===2&&!Array.isArray(data.teams))throw Error();
+      const teams=parseTeamList(data.version===2?data.teams:data.roster);
+      imported={host,teams};
+      fill({host,proxy:data.proxy});
+      preview.textContent=tr('Проверьте адрес и прокси перед вводом токена. После подключения команды из файла заменят команды этого сервера.');
+      preview.hidden=false;
+      message.textContent='';
+    }catch{message.textContent=tr('Проверьте файл настроек GitPulse.')}
+    finally{submit.disabled=picker.disabled=add.disabled=restore.disabled=false}
+  };
+  disconnect.onclick=()=>{
+    if(!active||active!==selected)return;
+    message.textContent='';
+    credentials.hidden=true;
+    warning.hidden=false;
+    form.querySelector('bdi').textContent=active.host;
+    back.focus();
+  };
+  back.onclick=()=>{
+    if(closing)return;
+    warning.hidden=true;
+    credentials.hidden=false;
+    message.textContent='';
+  };
+  clear.onclick=async()=>{
+    if(!active||closing)return;
+    closing=clear.disabled=back.disabled=backup.disabled=true;
+    try{
+      if(desktop)await desktop.invoke('disconnect',{host:active.host});
+      else{
+        const response=await fetch('/api/disconnect',{method:'POST',headers:headers(active),redirect:'error'});
+        if(!response.ok)throw Error();
+        writeList(sessionStorage,key,sessions.slice(1));
+      }
       sessionStorage.removeItem('gitpulse-roster');
-      location.reload();
-    }catch{message.textContent=tr('Не удалось отключить GitLab.')}
+      localStorage.removeItem('gitpulse-roster:'+active.host);
+      forgetServer(active.host);
+      localStorage.removeItem('gitpulse-project:'+active.host);
+      localStorage.removeItem('gitpulse-project-false');
+      reload();
+    }catch{
+      closing=clear.disabled=back.disabled=backup.disabled=false;
+      message.textContent=tr('Не удалось завершить очистку. Закройте другие окна GitPulse и повторите попытку.');
+    }
   };
   form.onsubmit=async e=>{
     e.preventDefault();
+    if(closing||credentials.hidden||submit.disabled)return;
     let url;
     try{url=new URL(address.value.trim())}
     catch{message.textContent=tr('Проверьте адрес GitLab.');return}
@@ -139,6 +320,14 @@ const gitLabFetch=(()=>{
       return;
     }
     const candidate={host:url.href.replace(/\/+$/,''),token};
+    if(sessions.some(s=>s.host===candidate.host&&s!==selected)){
+      message.textContent=tr('Сервер уже подключён. Выберите его в списке.');
+      return;
+    }
+    if(imported && candidate.host!==imported.host){
+      message.textContent=tr('Адрес отличается от файла. Закройте форму, чтобы отменить импорт.');
+      return;
+    }
     if(useProxy.checked){
       const host=proxyHost.value.trim();
       const type=protocol.value==='socks5h'&&!dns.checked?'socks5':protocol.value;
@@ -159,16 +348,20 @@ const gitLabFetch=(()=>{
       else{
         const result=await fetch('/api/connect',{headers:headers(candidate),redirect:'error'});
         if(!result.ok)throw (await result.json()).error;
-        sessionStorage.setItem(key,JSON.stringify(candidate));
+        writeList(sessionStorage,key,[candidate,...sessions.filter(s=>s.host!==candidate.host)]);
       }
       try{
-        localStorage.setItem(defaultsKey,JSON.stringify({host:candidate.host,proxy:candidate.proxy}));
+        rememberServer(candidate);
+        if(imported){
+          const rosterKey='gitpulse-roster:'+candidate.host;
+          saveTeams(rosterKey,imported.teams);
+        }
       }catch{
-        window.alert(tr('Подключение установлено, но не удалось сохранить адрес и прокси на устройстве.'));
+        window.alert(tr('Подключение установлено, но не все настройки удалось сохранить. Проверьте состав команды.'));
       }
       sessionStorage.removeItem('gitpulse-roster');
       secret.value='';
-      location.reload();
+      reload();
     }catch(error){
       message.textContent=typeof error==='string'?i18n.error(error):tr('Не удалось подключиться. Проверьте соединение и настройки браузера.');
       for(const field of form.elements)field.disabled=false;
@@ -176,7 +369,8 @@ const gitLabFetch=(()=>{
     }
   };
   return (path,options={})=>{
-    const connection=stored();
+    if(closing)return Promise.reject(new Error(tr('Отключение GitLab')));
+    const connection=active;
     return fetch(path,{...options,redirect:'error',headers:{
       ...(options.body?{'Content-Type':'application/json'}:{}),
       ...(connection?headers(connection):{})
