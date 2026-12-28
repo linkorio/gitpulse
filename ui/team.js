@@ -140,6 +140,15 @@ function render(){
   tables.push([['Период',...titles],...[...summary.trend].map(([k,v])=>[k,...v])]);
   const missing=projects.reduce((n,p)=>n+p.unmatched,0);
   $('coverage').textContent='Вне списка команды: '+missing+' коммитов за '+period.from+' — '+period.to+'. Они исключены из итогов.';
+  const recovered=projects.reduce((n,p)=>n+(p.mrOnly||0),0);
+  if(!data.demo)$('coverage').textContent+=' За этот же период учтено коммитов команды только из MR: '+recovered+'.';
+  const incomplete=projects.reduce((n,p)=>n+(p.incompleteMrs||0),0);
+  summary.incompleteMrs=incomplete;
+  const warnings=[];
+  if(data.skipped?.length)warnings.push('Неполный отчёт. Исключены проекты: '+data.skipped.join(' / '));
+  if(incomplete)warnings.push('Не удалось полностью загрузить коммиты для '+incomplete+' MR. Часть коммитов может отсутствовать.');
+  $('error').textContent=warnings.join(' ');
+  $('error').hidden=!warnings.length;
   $('report').hidden=false;
   $('export').disabled=exporting;
 }
@@ -260,10 +269,6 @@ async function refresh(reuse=false){
     data=result;period=next;
     const time=cached?saved.time:Date.now();
     reports.set(monitoring,{query,time,result});
-    if(data.skipped?.length){
-      $('error').textContent='Неполный отчёт. Исключены проекты: '+data.skipped.join(' / ');
-      $('error').hidden=false;
-    }
     const scope=$('scope');
     const group=$('groupSelect');
     projectGroups.configure(data.projects,group);
@@ -307,6 +312,7 @@ $('export').onclick=async()=>{
     group?projectGroups.display(group):'Все группы',$('scope').value?summary.projects[0].name:'Все проекты']];
   if(monitoring)rows.push(['Предыдущий период',period.from,period.previousEnd]);
   if(data.skipped?.length)rows.push(['Неполный отчёт',...data.skipped]);
+  if(summary.incompleteMrs)rows.push(['MR с неполной историей коммитов',summary.incompleteMrs]);
   for(const table of tables)rows.push([],...table);
   rows.push([],[$('coverage').textContent]);
   const text=rows.map(row=>row.map(csv).join(';')).join('\r\n');

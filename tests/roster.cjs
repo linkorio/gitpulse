@@ -7,12 +7,16 @@ const script=new vm.Script(fs.readFileSync('ui/team.js','utf8'));
 async function check(desktop){
   const nodes={},storage=new Map(),calls=[];
   const noop=()=>{};
-  const element=id=>nodes[id]??={value:'',add:noop,setAttribute:noop,close:noop,checkValidity:()=>true};
+  const node=()=>({value:'',add:noop,setAttribute:noop,close:noop,checkValidity:()=>true,
+    append:noop,prepend:noop,replaceChildren:noop,classList:{add:noop,remove:noop},
+    createTHead:node,createTBody:node,insertRow:node});
+  const element=id=>nodes[id]??=node();
   element('year').value='2025';
   element('windowSize').value='7';
   const report={demo:false,needsTeam:true};
   const context=vm.createContext({
-    document:{getElementById:element},URLSearchParams,AbortController,Blob,clearTimeout,setTimeout,
+    document:{getElementById:element,createElement:node,createElementNS:node},URLSearchParams,AbortController,Blob,clearTimeout,setTimeout,
+    glassUI:{decorate:noop,gradient:noop},projectGroups:{configure:noop,populate:noop,contains:()=>true},
     Option:class {},sessionStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
     window:desktop?{__TAURI__:{core:{invoke:async(name,args)=>{
       assert.equal(name,'team');
@@ -49,5 +53,17 @@ async function check(desktop){
   nodes.resetRoster.onclick();
   await tick();
   assert.equal(calls.at(-1),null);
+  Object.assign(report,{needsTeam:false,members:['alex'],projects:[
+    {name:'org/api',id:1,days:{},mrOnly:11,incompleteMrs:2,unmatched:0},
+    {name:'org/app',id:2,days:{},mrOnly:7,incompleteMrs:0,unmatched:1}
+  ]});
+  await nodes.refresh.onclick();
+  assert.equal(nodes.report.hidden,false,nodes.error.textContent);
+  assert.match(nodes.coverage.textContent,/только из MR: 18/);
+  assert.match(nodes.error.textContent,/2 MR/);
+  nodes.scope.value='2';
+  nodes.scope.onchange();
+  assert.equal(nodes.error.hidden,true);
+  assert.match(nodes.coverage.textContent,/только из MR: 7/);
 }
 Promise.all([check(false),check(true)]).then(()=>console.log('OK: web, Tauri'));

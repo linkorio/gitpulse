@@ -149,10 +149,12 @@ async function load(e){
     $('connection').textContent=response.demo?'Демо · Подключить GitLab':'GitLab';
     $('project').textContent=response.project+(params.has('project')?'':' · '+response.projectCount);
     $('status').textContent='@'+response.user+' · '+from+' — '+to+' · UTC';
+    if(response.hasEmail&&!response.demo)$('status').textContent+=' · Коммитов только из MR: '+response.mrOnly;
     $('kind').value='-1';
     $('kind').options[1].disabled=!response.hasEmail;
     const warnings=[];
     if(response.skipped?.length)warnings.push('Неполный отчёт. Исключены проекты: '+response.skipped.join(' / '));
+    if(response.incompleteMrs)warnings.push('Не удалось полностью загрузить коммиты для '+response.incompleteMrs+' MR. Часть коммитов может отсутствовать.');
     if(!response.hasEmail){
       warnings.push('Email автора недоступен. Укажите его в фильтре для подсчёта коммитов. Календарь пока учитывает только MR.');
       $('advanced').open=true;

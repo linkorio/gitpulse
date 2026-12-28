@@ -2,7 +2,7 @@ use crate::{Source, projects::Project, team::DEMO_PROJECTS};
 use futures::{StreamExt, stream};
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 
 pub(crate) struct Filter {
     user: String,
@@ -89,10 +89,11 @@ impl Filter {
 struct Activity {
     // Commits, MR opened, merged, closed without merge.
     days: BTreeMap<String, [u32; 4]>,
-    seen: HashSet<String>,
+    mr_only: u32,
 }
 impl Activity {
     fn accumulate(&mut self, other: Self) {
+        self.mr_only += other.mr_only;
         for (day, counts) in other.days {
             for (sum, n) in self.days.entry(day).or_default().iter_mut().zip(counts) {
                 *sum += n;
@@ -111,19 +112,19 @@ impl Activity {
         filter: &Filter,
         uid: u64,
         entry: &Value,
-        commits: bool,
+        origin: Origin,
     ) -> Result<(), String> {
-        if entry["id"].is_null() {
-            return Err("Нет ID записи".into());
-        }
-        if !self.seen.insert(entry["id"].to_string()) {
-            return Ok(());
-        }
-        if commits {
+        if origin != Origin::Request {
             if let Some(email) = entry["author_email"].as_str()
-                && filter.emails.iter().any(|e| email.eq_ignore_ascii_case(e))
+                && filter
+                    .emails
+                    .iter()
+                    .any(|e| email.trim().eq_ignore_ascii_case(e))
             {
                 self.add(filter, &entry["committed_date"], 0)?;
+                if origin == Origin::Original {
+                    self.mr_only += 1;
+                }
             }
         } else {
             let actor = |key: &str| entry[key]["id"].as_u64();
@@ -156,56 +157,130 @@ pub(crate) fn utc_day(stamp: &Value) -> Result<Date, String> {
         .date())
 }
 
-async fn collect(
-    source: &Source,
-    base: &str,
-    filter: &Filter,
-    uid: u64,
-    commits: bool,
-) -> Result<Activity, String> {
-    let mut result = Activity::default();
-    if commits && filter.emails.is_empty() {
-        return Ok(result);
-    }
-    scan(source, base, filter, commits, |entry| {
-        result.ingest(filter, uid, entry, commits)
-    })
-    .await?;
-    Ok(result)
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Origin {
+    Repository,
+    Request,
+    Original,
 }
 
-pub(crate) async fn scan(
-    source: &Source,
-    base: &str,
-    filter: &Filter,
-    commits: bool,
-    mut ingest: impl FnMut(&Value) -> Result<(), String>,
-) -> Result<(), String> {
-    let start = format!("{}T00:00:00Z", filter.start);
-    let path = if commits {
-        format!(
-            "repository/commits?all=true&since={start}&until={}T23:59:59Z",
-            filter.end
-        )
-    } else {
-        format!(
-            "merge_requests?scope=all&state=all&updated_after={start}&created_before={}T23:59:59.999Z&order_by=created_at&sort=asc",
-            filter.end
-        )
-    };
+async fn pages<F, Fut>(
+    fetch: &F,
+    path: String,
+    mut visit: impl FnMut(&Value) -> Result<(), String>,
+) -> Result<(), String>
+where
+    F: Fn(String) -> Fut,
+    Fut: Future<Output = Result<Value, String>>,
+{
     for page in 1..=200 {
-        let list = source
-            .fetch(format!("{base}/{path}&per_page=100&page={page}"))
-            .await?;
+        let list = fetch(format!("{path}&per_page=100&page={page}")).await?;
         let records = list.as_array().ok_or("Ожидался список GitLab")?;
         for entry in records {
-            ingest(entry)?
+            visit(entry)?
         }
         if records.len() < 100 {
             return Ok(());
         }
     }
     Err("Слишком много записей. Сократите период.".into())
+}
+
+// Keep a single SHA set per project. Repository pages take precedence over MR copies.
+pub(crate) async fn scan<F, Fut>(
+    fetch: F,
+    filter: &Filter,
+    include_commits: bool,
+    mut ingest: impl FnMut(&Value, Origin) -> Result<(), String>,
+) -> Result<usize, String>
+where
+    F: Fn(String) -> Fut,
+    Fut: Future<Output = Result<Value, String>>,
+{
+    let start = format!("{}T00:00:00Z", filter.start);
+    let mut seen = HashSet::new();
+    let mut requests = HashSet::new();
+    let mut pending = VecDeque::new();
+    let mut incomplete = 0;
+    if include_commits {
+        let path = format!(
+            "repository/commits?all=true&since={start}&until={}T23:59:59Z",
+            filter.end
+        );
+        pages(&fetch, path, |entry| {
+            let sha = commit_id(entry)?;
+            if seen.insert(sha.to_owned()) {
+                ingest(entry, Origin::Repository)?;
+            }
+            Ok(())
+        })
+        .await?;
+    }
+    let path = format!(
+        "merge_requests?scope=all&state=all&updated_after={start}&created_before={}T23:59:59.999Z&order_by=created_at&sort=asc",
+        filter.end
+    );
+    pages(&fetch, path, |entry| {
+        let id = entry["id"].as_u64().ok_or("Нет ID записи")?;
+        if requests.insert(id) {
+            ingest(entry, Origin::Request)?;
+            if include_commits {
+                match entry["iid"].as_u64().filter(|n| *n > 0) {
+                    Some(iid) => pending.push_back((iid, 1, false)),
+                    None => incomplete += 1,
+                }
+            }
+        }
+        Ok(())
+    })
+    .await?;
+
+    // At most two MR pages per project in flight. Keep good pages on partial failure.
+    while !pending.is_empty() {
+        let batch = pending.drain(..pending.len().min(2)).collect::<Vec<_>>();
+        let replies = futures::future::join_all(batch.iter().map(|(iid, page, _)| {
+            fetch(format!(
+                "merge_requests/{iid}/commits?per_page=100&page={page}"
+            ))
+        }))
+        .await;
+        for ((iid, page, mut invalid), reply) in batch.into_iter().zip(replies) {
+            let Some(records) = reply.as_ref().ok().and_then(Value::as_array) else {
+                incomplete += 1;
+                continue;
+            };
+            for entry in records {
+                let Ok(sha) = commit_id(entry) else {
+                    invalid = true;
+                    continue;
+                };
+                if seen.contains(sha) {
+                    continue;
+                }
+                let Ok(day) = utc_day(&entry["committed_date"]) else {
+                    invalid = true;
+                    continue;
+                };
+                if (filter.start..=filter.end).contains(&day) {
+                    ingest(entry, Origin::Original)?;
+                    seen.insert(sha.to_owned());
+                }
+            }
+            if records.len() >= 100 && page < 200 {
+                pending.push_back((iid, page + 1, invalid));
+            } else if invalid || records.len() >= 100 {
+                incomplete += 1;
+            }
+        }
+    }
+    Ok(incomplete)
+}
+
+fn commit_id(entry: &Value) -> Result<&str, String> {
+    entry["id"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Нет SHA коммита".into())
 }
 
 fn demo(filter: &Filter, projects: &[Project]) -> Activity {
@@ -293,21 +368,26 @@ pub async fn activity(source: &Option<Source>, query: &str) -> Result<Value, Str
             let filter = &f;
             async move {
                 let base = source.project_base(project.id);
-                let result = futures::try_join!(
-                    collect(source, &base, filter, uid, true),
-                    collect(source, &base, filter, uid, false)
-                );
-                (project, result)
+                let mut activity = Activity::default();
+                let result = scan(
+                    |path| source.fetch(format!("{base}/{path}")),
+                    filter,
+                    !filter.emails.is_empty(),
+                    |entry, origin| activity.ingest(filter, uid, entry, origin),
+                )
+                .await;
+                (project, activity, result)
             }
         })
         .buffered(3);
     let mut total = Activity::default();
     let mut skipped = Vec::new();
-    while let Some((project, result)) = results.next().await {
+    let mut incomplete = 0;
+    while let Some((project, activity, result)) = results.next().await {
         match result {
-            Ok((commits, mrs)) => {
-                total.accumulate(commits);
-                total.accumulate(mrs);
+            Ok(missing) => {
+                incomplete += missing;
+                total.accumulate(activity);
             }
             Err(error) => skipped.push(format!("{} · {error}", project.name)),
         }
@@ -316,7 +396,7 @@ pub async fn activity(source: &Option<Source>, query: &str) -> Result<Value, Str
         return Err(skipped.join(" / "));
     }
     Ok(
-        json!({"project":label,"projectCount":project_count-skipped.len(),"skipped":skipped,"user":user["username"],"demo":false,"days":total.days,"hasEmail":!f.emails.is_empty()}),
+        json!({"project":label,"projectCount":project_count-skipped.len(),"skipped":skipped,"user":user["username"],"demo":false,"days":total.days,"hasEmail":!f.emails.is_empty(),"mrOnly":total.mr_only,"incompleteMrs":incomplete}),
     )
 }
 
@@ -381,25 +461,89 @@ mod tests {
     #[test]
     fn commits_unique_and_utc() {
         let mut a = Activity::default();
-        for (id, email, stamp) in [
+        let commits = [
             (1, "A@B.COM", "2024-01-01T00:00:00Z"),
             (1, "a@b.com", "2024-01-01T00:00:00Z"),
             (2, "other@example.org", "2024-01-01T01:00:00Z"),
             (3, "a@b.com", "2025-01-01T01:00:00+03:00"),
             (4, "a@b.com", "2025-01-01T00:00:00Z"),
-        ] {
-            a.ingest(
-                &filter(),
-                1,
-                &json!({"id":id,"author_email":email,"committed_date":stamp}),
-                true,
-            )
-            .unwrap();
-        }
+        ].map(|(id,email,stamp)|json!({"id":id.to_string(),"author_email":email,"committed_date":stamp}));
+        let f = filter();
+        futures::executor::block_on(scan(
+            |path| {
+                std::future::ready(Ok(if path.starts_with("repository/commits?all=true") {
+                    json!(commits)
+                } else {
+                    json!([])
+                }))
+            },
+            &f,
+            true,
+            |entry, origin| a.ingest(&f, 1, entry, origin),
+        ))
+        .unwrap();
         assert_eq!(a.days.len(), 2);
         assert_eq!(a.days["2024-01-01"], [1, 0, 0, 0]);
         assert_eq!(a.days["2024-12-31"], [1, 0, 0, 0]);
     }
+    #[test]
+    fn merges_mr_pages_once_and_keeps_repository_data_on_partial_failure() {
+        let f = filter();
+        let mut a = Activity::default();
+        let stamp = "2024-02-29T11:00:00Z";
+        let commit = |id: &str| json!({"id":id,"author_email":"a@b.com","committed_date":stamp});
+        let fetch = |path: String| {
+            let result = if path.starts_with("repository/commits?all=true&") {
+                Ok(json!([commit("shared"), commit("squash")]))
+            } else if path.starts_with("merge_requests?scope=all&state=all&") {
+                let mr = json!({"id":301,"iid":7,"author":{"id":9},"created_at":stamp,"merge_user":{"id":1},"merged_at":stamp});
+                Ok(json!([mr,mr,{"id":302,"iid":8},{"id":303,"iid":9}]))
+            } else {
+                match path.as_str() {
+                    "merge_requests/7/commits?per_page=100&page=1" => Ok(Value::Array(
+                        (0..100).map(|id| commit(&id.to_string())).collect(),
+                    )),
+                    "merge_requests/7/commits?per_page=100&page=2" => {
+                        Ok(json!([commit("shared"), commit("last")]))
+                    }
+                    "merge_requests/8/commits?per_page=100&page=1" => {
+                        Ok(json!([commit("last"),commit("1"),
+                    {"id":"outside","author_email":"a@b.com","committed_date":"2025-01-01T00:00:00Z"},
+                    {"id":"other","author_email":"other@example.org","committed_date":stamp}]))
+                    }
+                    "merge_requests/9/commits?per_page=100&page=1" => Err("Нет доступа".into()),
+                    _ => panic!("Неожиданный запрос {path}"),
+                }
+            };
+            std::future::ready(result)
+        };
+        let incomplete = futures::executor::block_on(scan(fetch, &f, true, |entry, origin| {
+            a.ingest(&f, 1, entry, origin)
+        }))
+        .unwrap();
+        assert_eq!(incomplete, 1);
+        assert_eq!(a.days.len(), 1);
+        assert_eq!(a.days["2024-02-29"], [103, 0, 1, 0]);
+        assert_eq!(a.mr_only, 101);
+    }
+
+    #[test]
+    fn no_email_still_counts_mrs_without_commit_queries() {
+        let f = Filter::parse("from=2024-01-01&to=2024-12-31").unwrap();
+        let mut a = Activity::default();
+        let fetch = |path: String| {
+            assert!(path.starts_with("merge_requests?"));
+            std::future::ready(Ok(
+                json!([{"id":123,"iid":1,"author":{"id":7},"created_at":"2024-04-04T00:00:00Z"}]),
+            ))
+        };
+        futures::executor::block_on(scan(fetch, &f, false, |entry, origin| {
+            a.ingest(&f, 7, entry, origin)
+        }))
+        .unwrap();
+        assert_eq!(a.days["2024-04-04"], [0, 1, 0, 0]);
+    }
+
     #[test]
     fn actions_are_attributed_to_actor() {
         let mut a = Activity::default();
@@ -411,7 +555,7 @@ mod tests {
             json!({"id":4,"state":"opened","closed_by":{"id":7},"closed_at":stamp}),
             json!({"id":5,"merged_by":{"id":7},"merged_at":stamp}),
         ] {
-            a.ingest(&filter(), 7, &mr, false).unwrap()
+            a.ingest(&filter(), 7, &mr, Origin::Request).unwrap()
         }
         assert_eq!(a.days.len(), 1);
         assert_eq!(a.days["2024-02-29"], [0, 1, 2, 1]);

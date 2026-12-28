@@ -19,7 +19,7 @@ async function check(desktop){
     assert.equal(method,'activity');
     const params=new URLSearchParams(query);
     queries.push(params);
-    return {days:{},user:'alex',project:'test',projectCount:2,hasEmail:true,skipped:['test/skipped']};
+    return {days:{},user:'alex',project:'test',projectCount:2,hasEmail:true,skipped:['test/skipped'],mrOnly:17,incompleteMrs:2};
   }
   const context=vm.createContext({
     document:{getElementById:node,createElement:element},
@@ -37,6 +37,8 @@ async function check(desktop){
   assert.equal(queries[0].has('group'),false);
   assert.equal(nodes.results.hidden,false,nodes.error.textContent);
   assert.match(nodes.error.textContent,/test\/skipped/);
+  assert.match(nodes.error.textContent,/2 MR/);
+  assert.match(nodes.status.textContent,/только из MR: 17/);
   nodes.profileProject.value='2';
   nodes.profileGroup.value='org/tools';
   nodes.profileGroup.onchange();

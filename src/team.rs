@@ -1,12 +1,12 @@
 use crate::{
     Source,
-    activity::{Filter, scan, utc_day},
+    activity::{Filter, Origin, scan, utc_day},
     projects::Project,
 };
 use futures::{StreamExt, stream};
 use jiff::civil::Date;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 struct Roster {
     users: BTreeSet<String>,
@@ -53,6 +53,8 @@ impl Roster {
 struct Series {
     days: BTreeMap<String, BTreeMap<String, [u32; 4]>>,
     unmatched: u32,
+    mr_only: u32,
+    incomplete_mrs: usize,
 }
 impl Series {
     fn add(&mut self, login: &str, date: Date, kind: usize, n: u32) {
@@ -67,10 +69,10 @@ impl Series {
         f: &Filter,
         team: &Roster,
         v: &Value,
-        commits: bool,
+        origin: Origin,
     ) -> Result<(), String> {
         let range = f.start..=f.end;
-        if commits {
+        if origin != Origin::Request {
             let day = utc_day(&v["committed_date"])?;
             let email = v["author_email"]
                 .as_str()
@@ -79,7 +81,10 @@ impl Series {
                 .to_lowercase();
             if range.contains(&day) {
                 if let Some(user) = team.emails.get(&email) {
-                    self.add(user, day, 0, 1)
+                    self.add(user, day, 0, 1);
+                    if origin == Origin::Original {
+                        self.mr_only += 1;
+                    }
                 } else {
                     self.unmatched += 1
                 }
@@ -118,6 +123,8 @@ impl Series {
         let mut result = project.summary();
         result["days"] = json!(self.days);
         result["unmatched"] = json!(self.unmatched);
+        result["mrOnly"] = json!(self.mr_only);
+        result["incompleteMrs"] = json!(self.incomplete_mrs);
         result
     }
 }
@@ -130,19 +137,13 @@ async fn project(
 ) -> Result<Value, String> {
     let base = client.project_base(info.id);
     let mut series = Series::default();
-    for commits in [true, false] {
-        let mut seen = HashSet::new();
-        scan(client, &base, f, commits, |item| {
-            if item["id"].is_null() {
-                return Err("Нет ID записи".into());
-            }
-            if seen.insert(item["id"].to_string()) {
-                series.ingest(f, roster, item, commits)?
-            }
-            Ok(())
-        })
-        .await?;
-    }
+    series.incomplete_mrs = scan(
+        |path| client.fetch(format!("{base}/{path}")),
+        f,
+        true,
+        |item, origin| series.ingest(f, roster, item, origin),
+    )
+    .await?;
     Ok(series.report(info))
 }
 
@@ -297,14 +298,44 @@ mod tests {
                 &f,
                 &team,
                 &json!({"author_email":email,"committed_date":stamp}),
-                true,
+                Origin::Repository,
             )
             .unwrap();
         }
-        s.ingest(&f,&team,&json!({"author":{"username":"Ada"},"created_at":stamp,"merge_user":{"username":"sam"},"merged_at":stamp}),false).unwrap();
+        s.ingest(&f,&team,&json!({"author":{"username":"Ada"},"created_at":stamp,"merge_user":{"username":"sam"},"merged_at":stamp}),Origin::Request).unwrap();
         assert_eq!(s.days["ada"]["2024-01-01"], [2, 1, 0, 0]);
         assert_eq!(s.days["sam"]["2024-01-01"], [0, 0, 1, 0]);
         assert_eq!(s.unmatched, 1);
+    }
+    #[test]
+    fn original_commits_belong_to_their_authors_not_the_mr_owner() {
+        let roster =
+            Roster::parse(&json!({"members":{"ada":["a@b","alias@b"],"sam":["s@b"]}})).unwrap();
+        let f = Filter::parse("from=2024-01-01&to=2024-12-31").unwrap();
+        let mut series = Series::default();
+        let stamp = "2024-01-02T00:00:00Z";
+        let shared = json!({"id":"shared","author_email":"a@b","committed_date":stamp});
+        let fetch = |path: String| {
+            std::future::ready(Ok(if path.starts_with("repository/commits?") {
+                json!([shared])
+            } else if path.starts_with("merge_requests?") {
+                json!([{"id":50,"iid":3,"author":{"username":"sam"},"created_at":stamp}])
+            } else {
+                assert_eq!(path, "merge_requests/3/commits?per_page=100&page=1");
+                json!([shared,{"id":"old","author_email":"alias@b","committed_date":"2024-01-01T01:00:00Z"},
+                {"id":"external","author_email":"bot@b","committed_date":stamp}])
+            }))
+        };
+        let missing = futures::executor::block_on(scan(fetch, &f, true, |item, origin| {
+            series.ingest(&f, &roster, item, origin)
+        }))
+        .unwrap();
+        assert_eq!(missing, 0);
+        assert_eq!(series.days["ada"]["2024-01-01"], [1, 0, 0, 0]);
+        assert_eq!(series.days["ada"]["2024-01-02"], [1, 0, 0, 0]);
+        assert_eq!(series.days["sam"]["2024-01-02"], [0, 1, 0, 0]);
+        assert_eq!(series.mr_only, 1);
+        assert_eq!(series.unmatched, 1);
     }
     #[test]
     fn rejects_ambiguous_author() {
