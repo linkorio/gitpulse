@@ -32,7 +32,7 @@ async function check(desktop){
   }
   const window={scrollY:0,scrollTo:noop,addEventListener:(name,fn)=>events[name]=fn};
   if(desktop)window.__TAURI__={core:{invoke:async name=>{assert.equal(name,'page_templates');return pages}}};
-  script.runInNewContext({
+  script.runInNewContext({tr:text=>text,i18n:{locale:'ru-RU',template(){},error:text=>text},
     window,document,URL,location,history:{pushState:change},glassUI:{icons:noop},
     DOMParser:class{parseFromString(html){return parse(html)}},
     fetch:async path=>({ok:true,text:async()=>pages[path]}),

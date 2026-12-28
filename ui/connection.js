@@ -45,6 +45,7 @@ const gitLabFetch=(()=>{
         <button type="submit" class="primary">Подключить</button>
       </div>
     </form>`;
+  i18n.template(dialog);
   document.body.append(dialog);
   const form=dialog.querySelector('form');
   const [address,secret]=form.querySelectorAll('input');
@@ -97,7 +98,7 @@ const gitLabFetch=(()=>{
     showProxy();
     address.value=host||'';
     disconnect.hidden=!active;
-    if(active)trigger.textContent='GitLab · подключено';
+    if(active)trigger.textContent=tr('GitLab · подключено');
   }
   render().catch(()=>{disconnect.hidden=true});
   forget.onclick=async()=>{
@@ -105,8 +106,8 @@ const gitLabFetch=(()=>{
       localStorage.removeItem(defaultsKey);
       form.reset();
       await render();
-      message.textContent='Сохранённые адрес и прокси удалены.';
-    }catch{message.textContent='Не удалось удалить настройки.'}
+      message.textContent=tr('Сохранённые адрес и прокси удалены.');
+    }catch{message.textContent=tr('Не удалось удалить настройки.')}
   };
   trigger.onclick=()=>{
     message.textContent='';
@@ -121,20 +122,20 @@ const gitLabFetch=(()=>{
       else sessionStorage.removeItem(key);
       sessionStorage.removeItem('gitpulse-roster');
       location.reload();
-    }catch{message.textContent='Не удалось отключить GitLab.'}
+    }catch{message.textContent=tr('Не удалось отключить GitLab.')}
   };
   form.onsubmit=async e=>{
     e.preventDefault();
     let url;
     try{url=new URL(address.value.trim())}
-    catch{message.textContent='Проверьте адрес GitLab.';return}
+    catch{message.textContent=tr('Проверьте адрес GitLab.');return}
     const token=secret.value.trim();
     if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash){
-      message.textContent='Введите HTTPS-адрес GitLab без логина, пароля и параметров.';
+      message.textContent=tr('Введите HTTPS-адрес GitLab без логина, пароля и параметров.');
       return;
     }
     if(!/^[!-~]+$/.test(token)){
-      message.textContent='Проверьте токен GitLab.';
+      message.textContent=tr('Проверьте токен GitLab.');
       return;
     }
     const candidate={host:url.href.replace(/\/+$/,''),token};
@@ -146,12 +147,12 @@ const gitLabFetch=(()=>{
         const hostname=new URL('http://'+host).hostname;
         candidate.proxy=type+'://'+hostname+':'+port.valueAsNumber;
       }catch{
-        message.textContent='Укажите IP-адрес или имя прокси без протокола и порта.';
+        message.textContent=tr('Укажите IP-адрес или имя прокси без протокола и порта.');
         proxyHost.focus();
         return;
       }
     }
-    message.textContent='Проверяем подключение…';
+    message.textContent=tr('Проверяем подключение…');
     for(const field of form.elements)field.disabled=true;
     try{
       if(desktop)await desktop.invoke('connect',candidate);
@@ -163,13 +164,13 @@ const gitLabFetch=(()=>{
       try{
         localStorage.setItem(defaultsKey,JSON.stringify({host:candidate.host,proxy:candidate.proxy}));
       }catch{
-        window.alert('Подключение установлено, но не удалось сохранить адрес и прокси на устройстве.');
+        window.alert(tr('Подключение установлено, но не удалось сохранить адрес и прокси на устройстве.'));
       }
       sessionStorage.removeItem('gitpulse-roster');
       secret.value='';
       location.reload();
     }catch(error){
-      message.textContent=typeof error==='string'?error:'Не удалось подключиться. Проверьте соединение и настройки браузера.';
+      message.textContent=typeof error==='string'?i18n.error(error):tr('Не удалось подключиться. Проверьте соединение и настройки браузера.');
       for(const field of form.elements)field.disabled=false;
       showProxy();
     }

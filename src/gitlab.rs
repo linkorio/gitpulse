@@ -16,6 +16,7 @@ pub struct Source {
     pub(crate) api: String,
     pub(crate) preferred: Option<u64>,
     pub(crate) catalog: crate::projects::CatalogCache,
+    pub(crate) history: crate::cache::History,
     cache: Mutex<Option<(Instant, Value)>>,
 }
 
@@ -110,6 +111,7 @@ impl Source {
         };
         let client = gitlab_client(headers, &proxy)?;
         Ok(Self {
+            history: crate::cache::History::new(&api, token),
             client,
             session_proxy: session_proxy.map(str::to_owned),
             api,

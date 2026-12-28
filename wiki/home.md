@@ -1,5 +1,7 @@
 # GitPulse · Wiki
 
+[English](en/home.md)
+
 Инструкции для Windows, macOS, Linux и локальной веб-версии. Примеры и снимки экрана используют демоданные. [Вернуться к README](../README.md).
 
 ## Начало работы

@@ -1,8 +1,9 @@
+use crate::cache::{Commit, Data, Day, Merge, Stats, Store};
 use crate::{Source, projects::Project, team::DEMO_PROJECTS};
 use futures::{StreamExt, stream};
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet};
 
 pub(crate) struct Filter {
     user: String,
@@ -91,10 +92,10 @@ impl Filter {
 #[derive(Default)]
 pub(crate) struct Lines {
     pub(crate) days: BTreeMap<String, [u64; 3]>,
-    pending: Vec<(String, String, Option<u32>)>,
+    pending: Vec<(String, String, Origin)>,
 }
 
-fn stats(commit: &Value) -> Option<[u64; 3]> {
+pub(crate) fn stats(commit: &Value) -> Option<[u64; 3]> {
     let stats = &commit["stats"];
     Some([
         stats["additions"].as_u64()?,
@@ -113,46 +114,60 @@ impl Lines {
     pub(crate) fn record(&mut self, date: Date, commit: &Value, origin: Origin) {
         if let Some(counts) = stats(commit) {
             self.add(date.to_string(), counts);
-        } else if matches!(origin, Origin::Original | Origin::DeferredPage(_))
-            && let Ok(sha) = commit_id(commit)
+        } else if matches!(
+            origin,
+            Origin::Original | Origin::Cached | Origin::DeferredPage(..)
+        ) && let Ok(sha) = commit_id(commit)
             && matches!(sha.len(), 40 | 64)
             && sha.bytes().all(|b| b.is_ascii_hexdigit())
         {
-            let page = match origin {
-                Origin::DeferredPage(n) => Some(n),
-                _ => None,
-            };
-            self.pending.push((date.to_string(), sha.to_owned(), page));
+            self.pending
+                .push((date.to_string(), sha.to_owned(), origin));
         } else {
             self.add(date.to_string(), [0, 0, 1]);
         }
     }
 
     pub(crate) fn defer(&mut self, project: u64, user: Option<&str>, jobs: &mut Vec<Value>) {
-        for (day, sha, page) in std::mem::take(&mut self.pending) {
+        for (day, sha, origin) in std::mem::take(&mut self.pending) {
             self.add(day.clone(), [0, 0, 1]);
-            jobs.push(json!([project, page, sha, day, user]));
+            let (page, range) = match origin {
+                Origin::DeferredPage(n, range) => (Some(n), range),
+                _ => (None, None),
+            };
+            let mut job = json!([project, page, sha, day, user]);
+            if let Some((from, to)) = range {
+                job.as_array_mut()
+                    .unwrap()
+                    .extend([json!(from.to_string()), json!(to.to_string())]);
+            }
+            jobs.push(job);
         }
     }
 
     // В списке коммитов MR статистики обычно нет. Запрашиваем только зачтённые SHA.
-    pub(crate) async fn resolve<F, Fut>(&mut self, fetch: F)
+    pub(crate) async fn resolve<F, Fut>(&mut self, fetch: F, store: &Store)
     where
         F: Fn(String) -> Fut,
         Fut: Future<Output = Result<Value, String>>,
     {
+        let mut delta = Stats::new();
         let mut replies = stream::iter(std::mem::take(&mut self.pending))
             .map(|(date, sha, _)| {
                 let request = fetch(format!("repository/commits/{sha}?stats=true"));
                 async move {
                     let counts = request.await.ok().and_then(|v| stats(&v));
-                    (date, counts.unwrap_or([0, 0, 1]))
+                    (date, sha, counts)
                 }
             })
             .buffer_unordered(2);
-        while let Some((date, counts)) = replies.next().await {
-            self.add(date, counts);
+        while let Some((date, sha, counts)) = replies.next().await {
+            if let Some([a, d, _]) = counts {
+                delta.insert(sha, [a, d]);
+            }
+            self.add(date, counts.unwrap_or([0, 0, 1]));
         }
+        store.save_stats(delta);
     }
 
     pub(crate) fn demo(&mut self, date: Date, n: u32, commits: u32) {
@@ -251,7 +266,8 @@ pub(crate) fn utc_day(stamp: &Value) -> Result<Date, String> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Origin {
     Repository,
-    DeferredPage(u32),
+    Cached,
+    DeferredPage(u32, Option<(Date, Date)>),
     Request,
     Original,
 }
@@ -266,7 +282,8 @@ where
     Fut: Future<Output = Result<Value, String>>,
 {
     for page in 1..=200 {
-        let list = fetch(format!("{path}&per_page=100&page={page}")).await?;
+        let sep = if path.ends_with('?') { "" } else { "&" };
+        let list = fetch(format!("{path}{sep}per_page=100&page={page}")).await?;
         let records = list.as_array().ok_or("Ожидался список GitLab")?;
         for entry in records {
             visit(entry, page)?
@@ -278,10 +295,10 @@ where
     Err("Слишком много записей. Сократите период.".into())
 }
 
-fn history_path(filter: &Filter, with_stats: bool) -> String {
+fn history_path(start: Date, end: Date, with_stats: bool) -> String {
     format!(
         "repository/commits?all=true&with_stats={with_stats}&since={}T00:00:00Z&until={}T23:59:59Z",
-        filter.start, filter.end
+        start, end
     )
 }
 
@@ -298,7 +315,10 @@ fn line_path(query: &str) -> Result<(u64, String), String> {
                 .ok()
                 .filter(|n| (1..=200).contains(n))
                 .ok_or("Проверьте номер страницы")?;
-            format!("{}&per_page=100&page={n}", history_path(&filter, true))
+            format!(
+                "{}&per_page=100&page={n}",
+                history_path(filter.start, filter.end, true)
+            )
         }
         (None, Some(sha))
             if matches!(sha.len(), 40 | 64) && sha.bytes().all(|b| b.is_ascii_hexdigit()) =>
@@ -320,21 +340,47 @@ pub async fn lines(source: &Option<Source>, query: &str) -> Result<Value, String
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or_else(|| std::slice::from_ref(&reply));
-    Ok(commits
+    let values: Stats = commits
         .iter()
         .filter_map(|entry| {
             let [added, deleted, _] = stats(entry)?;
-            Some((commit_id(entry).ok()?.to_owned(), json!([added, deleted])))
+            Some((commit_id(entry).ok()?.to_owned(), [added, deleted]))
         })
-        .collect())
+        .collect();
+    client.history.project(project).save_stats(values.clone());
+    Ok(json!(values))
 }
 
-// Keep a single SHA set per project. Repository pages take precedence over MR copies.
+// Один набор SHA на весь проект. История репозитория имеет приоритет над MR.
+#[cfg(test)]
 pub(crate) async fn scan<F, Fut>(
     fetch: F,
     filter: &Filter,
     include_commits: bool,
+    ingest: impl FnMut(&Value, Origin) -> Result<(), String>,
+) -> Result<usize, String>
+where
+    F: Fn(String) -> Fut,
+    Fut: Future<Output = Result<Value, String>>,
+{
+    cached_scan(
+        fetch,
+        filter,
+        include_commits,
+        ingest,
+        &Store::default(),
+        Timestamp::now(),
+    )
+    .await
+}
+
+pub(crate) async fn cached_scan<F, Fut>(
+    fetch: F,
+    filter: &Filter,
+    include_commits: bool,
     mut ingest: impl FnMut(&Value, Origin) -> Result<(), String>,
+    store: &Store,
+    now: Timestamp,
 ) -> Result<usize, String>
 where
     F: Fn(String) -> Fut,
@@ -343,24 +389,81 @@ where
     let start = format!("{}T00:00:00Z", filter.start);
     let mut seen = HashSet::new();
     let mut requests = HashSet::new();
-    let mut pending = VecDeque::new();
+    let mut pending = Vec::new();
     let mut incomplete = 0;
+    let (mut cached, known) = if include_commits {
+        store.load()
+    } else {
+        Default::default()
+    };
+    let mut delta = Data::default();
+    let mut new_stats = Stats::new();
+    let today = now.to_zoned(TimeZone::UTC).date();
     if include_commits {
-        let path = history_path(filter, !filter.defer_lines);
-        pages(&fetch, path, |entry, page| {
-            let origin = if filter.defer_lines {
-                Origin::DeferredPage(page)
-            } else {
-                Origin::Repository
-            };
-            let sha = commit_id(entry)?;
-            if seen.insert(sha.to_owned()) {
-                ingest(entry, origin)?;
+        let gaps = cached.gaps(filter.start, filter.end, now);
+        for &(from, to) in &gaps {
+            let range = ((from, to) != (filter.start, filter.end)).then_some((from, to));
+            let mut date = from;
+            while date < today && date <= to {
+                delta.days.insert(
+                    date.to_string(),
+                    Day {
+                        at: now.as_second(),
+                        commits: vec![],
+                    },
+                );
+                date = date.tomorrow().unwrap();
             }
-            Ok(())
-        })
-        .await?;
+            let path = history_path(from, to, !filter.defer_lines);
+            pages(&fetch, path, |entry, page| {
+                let day = utc_day(&entry["committed_date"])?;
+                if !(from..=to).contains(&day) {
+                    return Ok(());
+                }
+                let sha = commit_id(entry)?;
+                if !seen.insert(sha.to_owned()) {
+                    return Ok(());
+                }
+                if let Some(bucket) = delta.days.get_mut(&day.to_string()) {
+                    bucket
+                        .commits
+                        .push(Commit::from_entry(entry).ok_or("Нет SHA коммита")?);
+                }
+                let origin = if filter.defer_lines {
+                    Origin::DeferredPage(page, range)
+                } else {
+                    Origin::Repository
+                };
+                if let Some([a, d]) = known.get(sha) {
+                    let mut v = entry.clone();
+                    v["stats"] = json!({"additions":a,"deletions":d});
+                    ingest(&v, origin)?;
+                } else {
+                    if let Some([a, d, _]) = stats(entry) {
+                        new_stats.insert(sha.to_owned(), [a, d]);
+                    }
+                    ingest(entry, origin)?;
+                }
+                Ok(())
+            })
+            .await?;
+        }
+        let today = today.to_string();
+        for (day, bucket) in cached
+            .days
+            .range(filter.start.to_string()..=filter.end.to_string())
+        {
+            if delta.days.contains_key(day) || day >= &today {
+                continue;
+            }
+            for commit in &bucket.commits {
+                if seen.insert(commit.id.clone()) {
+                    ingest(&commit.entry(&known), Origin::Cached)?;
+                }
+            }
+        }
     }
+    // Состояние MR может измениться уже после окончания отчётного периода.
     let path = format!(
         "merge_requests?scope=all&state=all&updated_after={start}&created_before={}T23:59:59.999Z&order_by=created_at&sort=asc",
         filter.end
@@ -370,9 +473,14 @@ where
         if requests.insert(id) {
             ingest(entry, Origin::Request)?;
             if include_commits {
-                match entry["iid"].as_u64().filter(|n| *n > 0) {
-                    Some(iid) => pending.push_back((iid, 1, false)),
-                    None => incomplete += 1,
+                if let Some(iid) = entry["iid"].as_u64().filter(|n| *n > 0) {
+                    let version = entry["updated_at"]
+                        .as_str()
+                        .filter(|v| !v.is_empty())
+                        .map(|stamp| format!("{id}:{stamp}:{}", entry["sha"]));
+                    pending.push((iid, version));
+                } else {
+                    incomplete += 1;
                 }
             }
         }
@@ -380,48 +488,58 @@ where
     })
     .await?;
 
-    // Освободившийся слот сразу занимает следующая страница MR.
-    let mut active = stream::FuturesUnordered::new();
-    loop {
-        while active.len() < 2 {
-            let Some((iid, page, invalid)) = pending.pop_front() else {
-                break;
-            };
-            let request = fetch(format!(
-                "merge_requests/{iid}/commits?per_page=100&page={page}"
-            ));
-            active.push(async move { (iid, page, invalid, request.await) });
-        }
-        let Some((iid, page, mut invalid, reply)) = active.next().await else {
-            break;
-        };
-        let Some(records) = reply.as_ref().ok().and_then(Value::as_array) else {
+    let mut replies = stream::iter(pending)
+        .map(|(iid, version)| {
+            let fetch = &fetch;
+            let hit = cached
+                .merges
+                .remove(&iid)
+                .filter(|m| Some(&m.version) == version.as_ref());
+            async move {
+                if let Some(m) = hit {
+                    return (iid, None, true, m.commits);
+                }
+                let mut commits = Vec::new();
+                let mut valid = true;
+                let result = pages(fetch, format!("merge_requests/{iid}/commits?"), |v, _| {
+                    if let Some(commit) = Commit::from_entry(v)
+                        && utc_day(&v["committed_date"]).is_ok()
+                    {
+                        commits.push(commit);
+                    } else {
+                        valid = false;
+                    }
+                    Ok(())
+                })
+                .await;
+                (iid, version, valid && result.is_ok(), commits)
+            }
+        })
+        .buffer_unordered(2);
+    while let Some((iid, version, complete, commits)) = replies.next().await {
+        if !complete {
             incomplete += 1;
-            continue;
-        };
-        for entry in records {
-            let Ok(sha) = commit_id(entry) else {
-                invalid = true;
-                continue;
-            };
-            if seen.contains(sha) {
+        }
+        for commit in commits.iter() {
+            if seen.contains(&commit.id) {
                 continue;
             }
-            let Ok(day) = utc_day(&entry["committed_date"]) else {
-                invalid = true;
-                continue;
-            };
+            if let Some(counts) = commit.counts {
+                new_stats.insert(commit.id.clone(), counts);
+            }
+            let entry = commit.entry(&known);
+            let day = utc_day(&entry["committed_date"])?;
             if (filter.start..=filter.end).contains(&day) {
-                ingest(entry, Origin::Original)?;
-                seen.insert(sha.to_owned());
+                ingest(&entry, Origin::Original)?;
+                seen.insert(commit.id.clone());
             }
         }
-        if records.len() >= 100 && page < 200 {
-            pending.push_back((iid, page + 1, invalid));
-        } else if invalid || records.len() >= 100 {
-            incomplete += 1;
+        if complete && let Some(version) = version {
+            delta.merges.insert(iid, Merge { version, commits });
         }
     }
+    store.save(delta);
+    store.save_stats(new_stats);
     Ok(incomplete)
 }
 
@@ -521,17 +639,20 @@ pub async fn activity(source: &Option<Source>, query: &str) -> Result<Value, Str
             async move {
                 let base = source.project_base(project.id);
                 let mut activity = Activity::default();
-                let result = scan(
+                let store = source.history.project(project.id);
+                let result = cached_scan(
                     |path| source.fetch(format!("{base}/{path}")),
                     filter,
                     !filter.emails.is_empty(),
                     |entry, origin| activity.ingest(filter, uid, entry, origin),
+                    &store,
+                    Timestamp::now(),
                 )
                 .await;
                 if result.is_ok() && !filter.defer_lines {
                     activity
                         .lines
-                        .resolve(|path| source.fetch(format!("{base}/{path}")))
+                        .resolve(|path| source.fetch(format!("{base}/{path}")), &store)
                         .await;
                 }
                 (project, activity, result)
@@ -566,6 +687,90 @@ mod tests {
     fn filter() -> Filter {
         Filter::parse("from=2024-01-01&to=2024-12-31&user=alex&email=a%40b.com").unwrap()
     }
+    #[test]
+    fn disk_cache_reuses_leap_day_empty_days_and_stats_across_reports() {
+        let base = std::env::temp_dir().join(format!(
+            "gitpulse-{}-{}",
+            std::process::id(),
+            Timestamp::now().as_nanosecond()
+        ));
+        let store = Store(Some(base.clone()));
+        let now = "2025-01-03T11:00:00Z".parse::<Timestamp>().unwrap();
+        let calls = std::cell::RefCell::new(Vec::new());
+        let load = |range: &str, version: u32, fail: bool| {
+            let f = Filter::parse(&format!("{range}&email=a@b.com&lines=lazy")).unwrap();
+            let mut a = Activity::default();
+            let fetch = |path: String| {
+                let commit = |c: char, day: &str| json!({"id":c.to_string().repeat(40),"committed_date":format!("{day}T08:00:00Z"),"author_email":"a@b.com","message":"не сохранять"});
+                let result = if path.starts_with("merge_requests?") {
+                    Ok(
+                        json!([{"id":99,"iid":2,"updated_at":version.to_string(),"created_at":"2024-02-29T01:00:00Z","author":{"id":1}}]),
+                    )
+                } else if path.starts_with("merge_requests/") {
+                    if fail {
+                        Err("Сбой".into())
+                    } else {
+                        Ok(json!([
+                            commit('a', "2024-02-29"),
+                            commit('b', "2024-01-01")
+                        ]))
+                    }
+                } else {
+                    Ok(json!([
+                        commit('a', "2024-02-29"),
+                        commit('c', "2024-12-31")
+                    ]))
+                };
+                calls.borrow_mut().push(path);
+                std::future::ready(result)
+            };
+            let missing = futures::executor::block_on(cached_scan(
+                fetch,
+                &f,
+                true,
+                |v, o| a.ingest(&f, 1, v, o),
+                &Store(Some(base.clone())),
+                now,
+            ))
+            .unwrap();
+            let mut jobs = vec![];
+            a.lines.defer(1, None, &mut jobs);
+            (a, missing, jobs, calls.take())
+        };
+        let feb = "from=2024-02-01&to=2024-02-29";
+        let year = "from=2024-01-01&to=2024-12-31";
+        let (a, missing, _, _) = load(feb, 1, false);
+        assert_eq!(a.days["2024-02-29"], [1, 1, 0, 0]);
+        assert_eq!(missing, 0);
+        assert_eq!(store.load().0.days.len(), 29);
+        store.save_stats(Stats::from([("a".repeat(40), [10, 2])]));
+        let (a, _, jobs, paths) = load(year, 1, false);
+        assert_eq!(paths.len(), 3);
+        assert!(paths[0].contains("until=2024-01-31"));
+        assert!(paths[1].contains("since=2024-03-01"));
+        assert_eq!(a.days.len(), 3);
+        assert_eq!(a.mr_only, 1);
+        assert_eq!(a.lines.days["2024-02-29"], [10, 2, 0]);
+        assert_eq!(jobs.len(), 2);
+        assert_eq!(jobs[0][5], "2024-03-01");
+        assert_eq!(jobs[0][6], "2024-12-31");
+        assert_eq!(store.load().0.days.len(), 366);
+        assert_eq!(load(year, 1, false).3.len(), 1);
+        assert_eq!(load(year, 2, true).1, 1);
+        assert_eq!(load(year, 2, false).3.len(), 2);
+        assert_eq!(load(year, 2, false).3.len(), 1);
+        assert!(
+            !std::fs::read_to_string(base.with_extension("json"))
+                .unwrap()
+                .contains("не сохранять")
+        );
+        std::fs::write(base.with_extension("json"), b"{").unwrap();
+        assert_eq!(load(year, 2, false).3.len(), 3);
+        for ext in ["json", "stats", "lock"] {
+            std::fs::remove_file(base.with_extension(ext)).unwrap();
+        }
+    }
+
     #[test]
     fn dates_and_validation() {
         assert_eq!(filter().emails, ["a@b.com"]);
@@ -692,9 +897,10 @@ mod tests {
             );
             lines.record(day, &json!({"stats":{"additions":9}}), Origin::Repository);
             lines.record(day, &json!({"id":"b".repeat(40)}), Origin::Original);
-            futures::executor::block_on(
-                lines.resolve(|_| std::future::ready(Err("Нет доступа".into()))),
-            );
+            futures::executor::block_on(lines.resolve(
+                |_| std::future::ready(Err("Нет доступа".into())),
+                &Store::default(),
+            ));
             a.accumulate(project);
         }
         assert_eq!(a.lines.days["2024-01-01"], [10, 6, 4]);

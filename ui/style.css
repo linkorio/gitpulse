@@ -120,9 +120,7 @@ header .bar {height:76px; display:grid; grid-template-columns:1fr auto 1fr}
 .brand svg {
   background:linear-gradient(145deg,#b79cff,#7751ed 60%,#5333bd);
   border-radius:12px; box-shadow:inset 0 1px 2px #ffffffa1,0 5px 16px #5631ed40;
-  transition:var(--motion);
 }
-.brand:hover svg {transform:rotate(-6deg)}
 header nav {gap:4px}
 header nav a,.segments button {
   display:inline-flex; align-items:center; justify-content:center;
@@ -144,8 +142,7 @@ header .tools {justify-content:flex-end}
 }
 #connection {border-radius:24px; padding:8px 13px}
 .theme {width:40px; padding:0; border-radius:50%}
-.theme .icon {width:20px;height:20px;transition:var(--motion)}
-.theme:hover .icon {transform:rotate(22deg)}
+.theme .icon {width:20px;height:20px}
 .heading {justify-content:space-between; margin:34px 0 24px; flex-wrap:wrap}
 .heading>div:first-child {min-width:0}
 #project {overflow-wrap:anywhere}
@@ -374,6 +371,14 @@ tbody tr:last-child td {border-bottom:0}
 .tag {font:13px ui-monospace,Consolas,monospace}
 footer {padding:26px 0 40px; text-align:center}
 dialog {width:min(510px,94%); background-color:var(--dialog); color:var(--text); padding:24px}
+.preferences {width:min(420px,94%)}
+.preferences form {display:grid; gap:14px}
+.preferences .bar {justify-content:space-between}
+.preferences .bar button {font-size:21px; width:36px; height:36px; padding:0}
+.preferences select {margin-bottom:0}
+.preferences .tools {flex-wrap:wrap}
+.preferences .tools button {flex:auto}
+.preferences .primary {justify-self:end}
 dialog[open] {animation:open .25s var(--ease)}
 dialog::backdrop {background:#08091080; -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px)}
 @keyframes open {from{opacity:0;transform:translateY(6px) scale(.98)}}
@@ -392,7 +397,7 @@ input[type=checkbox] {accent-color:#886aff; width:17px; height:17px; vertical-al
 @media (hover:hover) {
   article:not(.trend,.calendar):hover,button:not(.square,nav button,.date-dialog button,.date-trigger):enabled:hover {
     background-color:var(--hover); border-top-color:var(--shine);
-    transform:translateY(-2px); color:var(--ink);
+    color:var(--ink);
     box-shadow:inset 0 1px 1px var(--edge),0 22px 40px -17px var(--cast);
   }
   article.stat:hover {color:var(--tone)}
@@ -404,12 +409,9 @@ input[type=checkbox] {accent-color:#886aff; width:17px; height:17px; vertical-al
   input:hover,select:enabled:hover {background-color:var(--hover); border-color:var(--edge)}
   select:enabled:open:hover {border-color:var(--violet)}
   .column:hover,tbody tr:hover {background:var(--panel)}
-  .column:hover b {transform:translateY(-2px)}
-  .column:hover svg,.history i:hover {filter:brightness(1.2); transform:translateY(-2px)}
-  a.row:hover {color:var(--violet); padding-left:4px}
-  .square:hover {transform:scale(1.14)}
+  .column:hover svg,.history i:hover {filter:brightness(1.2)}
+  a.row:hover {color:var(--violet)}
 }
-button:not(.square,nav button,.date-dialog button,.date-trigger):enabled:active {transform:translateY(0) scale(.97)}
 @supports not ((backdrop-filter:blur(16px)) or (-webkit-backdrop-filter:blur(16px))) {
   article,header,dialog,#filters {background-color:var(--solid)}
 }

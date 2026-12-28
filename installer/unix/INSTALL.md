@@ -1,5 +1,7 @@
 # GitPulse · Установка из исходников
 
+[English](INSTALL.en.md)
+
 Для первой сборки нужны интернет, Rust stable с Cargo, Node.js 22 с npm и [системные зависимости Tauri](https://v2.tauri.app/start/prerequisites/). Установщик загружает Tauri CLI 2 через npx. Токен GitLab для установки не нужен.
 
 На macOS установите Xcode Command Line Tools, на Linux — зависимости разработки Tauri, включая WebKitGTK 4.1. Запускайте скрипт от обычного пользователя.

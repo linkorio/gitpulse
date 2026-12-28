@@ -204,6 +204,7 @@ async fn handle(mut socket: TcpStream, source: &Option<Source>) -> io::Result<()
         "/lines.js" => ("text/javascript", include_str!("../ui/lines.js")),
         "/groups.js" => ("text/javascript", include_str!("../ui/groups.js")),
         "/navigation.js" => ("text/javascript", include_str!("../ui/navigation.js")),
+        "/i18n.js" => ("text/javascript", include_str!("../ui/i18n.js")),
         "/theme.js" => ("text/javascript", include_str!("../ui/theme.js")),
         "/connection.js" => ("text/javascript", include_str!("../ui/connection.js")),
         "/api/team-host" => {

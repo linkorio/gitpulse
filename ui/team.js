@@ -3,8 +3,8 @@ function mountTeam($,view){
 const DAY=86400000;
 const iso=t=>new Date(t).toISOString().slice(0,10);
 const today=()=>iso(Date.now());
-const months=['Янв','Фев','Мар','Апр','Май','Июн','Июл','Авг','Сен','Окт','Ноя','Дек'];
-const titles=['Коммиты','Создано MR','Слито MR','Закрыто без слияния'];
+const months=[tr('Янв'),tr('Фев'),tr('Мар'),tr('Апр'),tr('Май'),tr('Июн'),tr('Июл'),tr('Авг'),tr('Сен'),tr('Окт'),tr('Ноя'),tr('Дек')];
+const titles=[tr('Коммиты'),tr('Создано MR'),tr('Слито MR'),tr('Закрыто без слияния')];
 const zero=()=>[0,0,0,0];
 const add=(a,b)=>b.forEach((v,i)=>a[i]+=v);
 function range(year,days,end){
@@ -90,9 +90,9 @@ function drawChart(){
   const metric=Number($('metric').value);
   const entries=[...summary.trend].map(([key,v])=>[key,v[metric]]);
   const max=Math.max(1,...entries.map(([,v])=>v));
-  $('chartTitle').textContent=monitoring?'По дням':'По месяцам';
+  $('chartTitle').textContent=monitoring?tr('По дням'):tr('По месяцам');
   const label=key=>monitoring?key.slice(5).split('-').reverse().join('.'):months[Number(key.slice(5))-1];
-  $('peak').textContent='Максимум · '+leaders(entries.map(([k,n])=>[label(k),n]));
+  $('peak').textContent=tr('Максимум · ')+leaders(entries.map(([k,n])=>[label(k),n]));
   const chart=$('chart');
   chart.replaceChildren();
   entries.forEach(([key,v],i)=>{
@@ -126,19 +126,19 @@ function render(){
   $('grid').replaceChildren();
   titles.forEach((title,i)=>{
     const card=el('article');
-    card.append(el('span',title,'metric'),el('div',overall[i].toLocaleString('ru-RU'),'number'));
+    card.append(el('span',title,'metric'),el('div',overall[i].toLocaleString(i18n.locale),'number'));
     glassUI.decorate(card,i,[...summary.trend.values()].map(bucket=>bucket[i]));
-    if(monitoring)card.append(el('small',delta(overall[i],before[i])+' к прошлому периоду'));
+    if(monitoring)card.append(el('small',delta(overall[i],before[i])+tr(' к прошлому периоду')));
     $('grid').append(card);
   });
   drawChart();
   tables.length=0;
-  $('matrixTitle').textContent=monitoring?'Динамика участников':'Участники команды';
-  $('matrixNote').textContent=monitoring?'Изменение числа коммитов к периоду '+period.from+' — '+period.previousEnd:'Основной проект и пиковый месяц определены по числу коммитов';
+  $('matrixTitle').textContent=monitoring?tr('Динамика участников'):tr('Участники команды');
+  $('matrixNote').textContent=monitoring?tr('Изменение числа коммитов к периоду ')+period.from+' — '+period.previousEnd:tr('Основной проект и пиковый месяц определены по числу коммитов');
   const missingStats=!loadingLines&&rows.reduce((sum,r)=>sum+r.lines[2],0);
-  const headers=['Участник','Коммиты',...(monitoring?['Ранее','Изменение']:[]),
-    'Добавлено строк','Удалено строк',...(missingStats?['Коммитов без статистики строк']:[]),
-    ...(monitoring?[]:['Основной проект','Пиковый месяц']),'Активных дней','Создал MR','Слил MR','Закрыл MR'];
+  const headers=[tr('Участник'),tr('Коммиты'),...(monitoring?[tr('Ранее'),tr('Изменение')]:[]),
+    tr('Добавлено строк'),tr('Удалено строк'),...(missingStats?[tr('Коммитов без статистики строк')]:[]),
+    ...(monitoring?[]:[tr('Основной проект'),tr('Пиковый месяц')]),tr('Активных дней'),tr('Создал MR'),tr('Слил MR'),tr('Закрыл MR')];
   makeTable('people',headers,rows.map(r=>{
     const [added,deleted,missing]=r.lines;
     const unavailable=missing>0&&missing===r.totals[0];
@@ -146,19 +146,19 @@ function render(){
       ...(loadingLines&&r.totals[0]?['…','…']:unavailable?['—','—']:[added,deleted]),...(missingStats?[missing]:[]),
       ...(monitoring?[]:[r.main,r.peak]),r.active,...r.totals.slice(1)];
   }));
-  makeTable('projects',['Участник',...projects.map(p=>p.name),'Всего'],rows.map(r=>[r.login,...r.byProject.map(([,n])=>n),r.totals[0]]),true);
-  tables.push([['Период',...titles],...[...summary.trend].map(([k,v])=>[k,...v])]);
+  makeTable('projects',[tr('Участник'),...projects.map(p=>p.name),tr('Всего')],rows.map(r=>[r.login,...r.byProject.map(([,n])=>n),r.totals[0]]),true);
+  tables.push([[tr('Период'),...titles],...[...summary.trend].map(([k,v])=>[k,...v])]);
   const missing=projects.reduce((n,p)=>n+p.unmatched,0);
   $('reviewAuthors').hidden=data.demo||!projects.some(p=>p.unmatchedAuthors?.length);
-  $('coverage').textContent='Вне списка команды: '+missing+' коммитов за '+period.from+' — '+period.to+'. Они исключены из итогов.';
+  $('coverage').textContent=tr('Вне списка команды: ')+missing+tr(' коммитов за ')+period.from+' — '+period.to+tr('. Они исключены из итогов.');
   const recovered=projects.reduce((n,p)=>n+(p.mrOnly||0),0);
-  if(!data.demo)$('coverage').textContent+=' За этот же период учтено коммитов команды только из MR: '+recovered+'.';
+  if(!data.demo)$('coverage').textContent+=tr(' За этот же период учтено коммитов команды только из MR: ')+recovered+'.';
   const incomplete=projects.reduce((n,p)=>n+(p.incompleteMrs||0),0);
   summary.incompleteMrs=incomplete;
   const warnings=[];
-  if(missingStats)warnings.push('Строки подсчитаны частично. Коммитов без статистики строк: '+missingStats+'.');
-  if(data.skipped?.length)warnings.push('Неполный отчёт. Исключены проекты: '+data.skipped.join(' / '));
-  if(incomplete)warnings.push('Не удалось полностью загрузить коммиты для '+incomplete+' MR. Часть коммитов может отсутствовать.');
+  if(missingStats)warnings.push(tr('Строки подсчитаны частично. Коммитов без статистики строк: ')+missingStats+'.');
+  if(data.skipped?.length)warnings.push(tr('Неполный отчёт. Исключены проекты: ')+data.skipped.map(i18n.error).join(' / '));
+  if(incomplete)warnings.push(tr('Не удалось полностью загрузить коммиты для ')+incomplete+tr(' MR. Часть коммитов может отсутствовать.'));
   $('error').textContent=warnings.join(' ');
   $('error').hidden=!warnings.length;
   $('report').hidden=false;
@@ -175,7 +175,7 @@ let rosterKey;
 async function teamHost(){
   if(window.__TAURI__)return window.__TAURI__.core.invoke('team_host');
   const response=await gitLabFetch('/api/team-host');
-  if(!response.ok)throw Error('Не удалось определить адрес GitLab для команды.');
+  if(!response.ok)throw Error(tr('Не удалось определить адрес GitLab для команды.'));
   return response.json();
 }
 const reports=new Map();
@@ -183,19 +183,19 @@ function rosterConfig(rows,fromFile=false){
   const members=Object.create(null),used=new Set();
   for(const [name,list] of rows){
     const login=name.trim().replace(/^@/,'').toLowerCase();
-    if(!/^[a-z0-9._-]+$/.test(login))throw Error('Проверьте логин GitLab.');
-    if(members[login])throw Error('Логин повторяется. Укажите все адреса в одной строке.');
+    if(!/^[a-z0-9._-]+$/.test(login))throw Error(tr('Проверьте логин GitLab.'));
+    if(members[login])throw Error(tr('Логин повторяется. Укажите все адреса в одной строке.'));
     if(fromFile&&!list.trim())continue;
     const emails=list.split(',').map(s=>s.trim().toLowerCase());
     for(const email of emails){
-      if(!email.includes('@'))throw Error('Укажите почту для каждого участника.');
-      if(used.has(email))throw Error('Один адрес почты указан несколько раз.');
+      if(!email.includes('@'))throw Error(tr('Укажите почту для каждого участника.'));
+      if(used.has(email))throw Error(tr('Один адрес почты указан несколько раз.'));
       used.add(email);
     }
     members[login]=emails;
   }
   if(fromFile)return {aliases:members};
-  if(!Object.keys(members).length)throw Error('Добавьте хотя бы одного участника.');
+  if(!Object.keys(members).length)throw Error(tr('Добавьте хотя бы одного участника.'));
   return {members};
 }
 function addMember(name='',emails=[]){
@@ -206,7 +206,7 @@ function addMember(name='',emails=[]){
   if($('useFile').checked){
     login.readOnly=true;
     mail.required=false;
-    mail.placeholder='Дополнительная почта';
+    mail.placeholder=tr('Дополнительная почта');
     row.querySelector('button').hidden=true;
   }
   row.querySelector('button').onclick=()=>{
@@ -248,19 +248,19 @@ function showAuthors(){
   const rows=Array.from($('rosterRows').children,row=>row.querySelectorAll('input'));
   const used=new Set(rows.flatMap(([,mail])=>mail.value.split(',').map(s=>s.trim().toLowerCase())));
   const available=authors.filter(a=>!used.has(a.email));
-  $('authorTitle').textContent='Авторы вне команды · адресов: '+available.length;
+  $('authorTitle').textContent=tr('Авторы вне команды · адресов: ')+available.length;
   const query=$('authorSearch').value.trim().toLowerCase();
   const matches=available.filter(a=>[a.email,...a.names].some(v=>v.toLowerCase().includes(query)));
   const list=$('authorList');
   list.replaceChildren();
-  if(!matches.length)list.append(el('small',available.length?'Ничего не найдено':'Все адреса добавлены в форму.'));
+  if(!matches.length)list.append(el('small',available.length?tr('Ничего не найдено'):tr('Все адреса добавлены в форму.')));
   for(const {email,names,commits} of matches.slice(0,limit)){
     const row=el('div','','author-row');
     const info=el('div');
-    info.append(el('strong',[...names].join(' · ')||'Без имени'),el('span',email),el('small','Коммитов: '+commits));
+    info.append(el('strong',[...names].join(' · ')||tr('Без имени')),el('span',email),el('small',tr('Коммитов: ')+commits));
     const select=el('select');
-    select.setAttribute('aria-label','Участник для '+email);
-    select.add(new Option('Выбрать участника',''));
+    select.setAttribute('aria-label',tr('Участник для ')+email);
+    select.add(new Option(tr('Выбрать участника'),''));
     rows.forEach(([login],i)=>{
       if(login.value.trim())select.add(new Option(login.value.trim(),String(i)));
     });
@@ -268,7 +268,7 @@ function showAuthors(){
       if(!select.value)return;
       const [login,mail]=rows[Number(select.value)];
       mail.value=[mail.value.trim(),email].filter(Boolean).join(', ');
-      $('authorFeedback').textContent='В форму добавлен адрес '+email+' для '+login.value+'.';
+      $('authorFeedback').textContent=tr('В форму добавлен адрес ')+email+tr(' для ')+login.value+'.';
       showAuthors();
     };
     row.append(info,select);
@@ -287,7 +287,7 @@ function openRoster(review=false){
   $('unknownAuthors').hidden=!authors.length;
   $('unknownAuthors').open=review;
   $('authorSearch').value=$('authorFeedback').textContent='';
-  $('authorPeriod').textContent=loaded?'Выбранные проекты за '+period.from+' — '+period.to:'';
+  $('authorPeriod').textContent=loaded?tr('Выбранные проекты за ')+period.from+' — '+period.to:'';
   limit=30;
   $('rosterError').hidden=true;
   $('resetRoster').hidden=!roster;
@@ -321,7 +321,7 @@ $('resetRoster').onclick=()=>{
     localStorage.removeItem(rosterKey);
     sessionStorage.removeItem('gitpulse-roster');
   }catch{
-    $('rosterError').textContent='Не удалось удалить сохранённый состав.';
+    $('rosterError').textContent=tr('Не удалось удалить сохранённый состав.');
     $('rosterError').hidden=false;
     return;
   }
@@ -335,7 +335,7 @@ $('rosterForm').onsubmit=e=>{
     const rows=Array.from($('rosterRows').children,row=>Array.from(row.querySelectorAll('input'),input=>input.value));
     const draft=rosterConfig(rows,$('useFile').checked);
     const config=JSON.stringify(draft);
-    if(new Blob([config]).size>1024*1024)throw Error('Состав команды превышает 1 МиБ.');
+    if(new Blob([config]).size>1024*1024)throw Error(tr('Состав команды превышает 1 МиБ.'));
     if(draft.aliases&&!Object.keys(draft.aliases).length)localStorage.removeItem(rosterKey);
     else localStorage.setItem(rosterKey,config);
     try{sessionStorage.removeItem('gitpulse-roster')}catch{}
@@ -343,7 +343,7 @@ $('rosterForm').onsubmit=e=>{
     $('rosterDialog').close();
     refresh();
   }catch(e){
-    $('rosterError').textContent=e.name==='Error'?e.message:'Не удалось сохранить состав на устройстве. Проверьте доступ к локальному хранилищу.';
+    $('rosterError').textContent=e.name==='Error'?e.message:tr('Не удалось сохранить состав на устройстве. Проверьте доступ к локальному хранилищу.');
     $('rosterError').hidden=false;
   }
 };
@@ -358,12 +358,12 @@ async function refresh(reuse=false){
   $('setupTeam').hidden=true;
   $('report').hidden=true;
   $('export').disabled=true;
-  $('status').textContent='Собираем данные проектов…';
+  $('status').textContent=tr('Собираем данные проектов…');
   $('refresh').disabled=true;
   try{
     $('end').max=today();
     if(rolling)$('end').value=today();
-    if(monitoring&&!$('end').checkValidity())throw Error('Проверьте конечную дату');
+    if(monitoring&&!$('end').checkValidity())throw Error(tr('Проверьте конечную дату'));
     const next=range($('year').value,monitoring?Number($('windowSize').value):0,$('end').value);
     const query=new URLSearchParams({from:next.from,to:next.to,lines:'lazy'}).toString();
     const host=await teamHost();
@@ -388,7 +388,7 @@ async function refresh(reuse=false){
     $('editTeam').hidden=!!result.demo;
     if(result.needsTeam){
       reports.clear();
-      $('status').textContent='Укажите состав команды для расчёта отчёта';
+      $('status').textContent=tr('Укажите состав команды для расчёта отчёта');
       $('setupTeam').hidden=false;
       return;
     }
@@ -399,8 +399,8 @@ async function refresh(reuse=false){
     const group=$('groupSelect');
     projectGroups.configure(data.projects,group);
     projectGroups.populate(data.projects,group.value,scope,scope.value,true);
-    $('connection').textContent=data.demo?'Демо · Подключить GitLab':'GitLab';
-    $('status').textContent=period.start+' — '+period.to+' · Участников: '+data.members.length+' · Обновлено в '+new Date(time).toLocaleTimeString('ru-RU');
+    $('connection').textContent=data.demo?tr('Демо · Подключить GitLab'):'GitLab';
+    $('status').textContent=period.start+' — '+period.to+tr(' · Участников: ')+data.members.length+tr(' · Обновлено в ')+new Date(time).toLocaleTimeString(i18n.locale);
     const pending=data.projects.filter(p=>p.lineJobs?.length);
     loadingLines=pending.length>0;
     render();
@@ -408,7 +408,7 @@ async function refresh(reuse=false){
       const status=$('status').textContent;
       $('refresh').disabled=false;
       await loadLines(pending,period,controller.signal,(done,total)=>{
-        $('status').textContent=status+' · Загружаем строки '+done+' из '+total;
+        $('status').textContent=status+tr(' · Загружаем строки ')+done+tr(' из ')+total;
       });
       if(id!==request)return;
       loadingLines=false;
@@ -417,9 +417,9 @@ async function refresh(reuse=false){
     }
   }catch(e){
     if(id!==request)return;
-    $('status').textContent='Отчёт недоступен';
+    $('status').textContent=tr('Отчёт недоступен');
     $('editTeam').hidden=!rosterKey;
-    $('error').textContent=e.message||String(e);
+    $('error').textContent=i18n.error(e.message||String(e));
     $('error').hidden=false;
   }finally{if(id===request){$('refresh').disabled=false;schedule()}}
 }
@@ -427,7 +427,7 @@ function mode(monitor){
   monitoring=monitor;
   $('annual').setAttribute('aria-current',!monitor);
   $('monitor').setAttribute('aria-current',monitor);
-  $('heading').textContent=monitor?'Активность команды':'Итоги команды';
+  $('heading').textContent=monitor?tr('Активность команды'):tr('Итоги команды');
   $('yearBox').hidden=monitor;
   for(const name of ['endBox','windowBox','autoBox'])$(name).hidden=!monitor;
   refresh(true);
@@ -442,23 +442,23 @@ $('export').onclick=async()=>{
   const status=$('exportStatus');
   status.hidden=false;
   status.classList.remove('failed');
-  status.textContent='Подготовка CSV…';
+  status.textContent=tr('Подготовка CSV…');
   exporting=true;
   $('export').disabled=true;
   try{
   const group=$('groupSelect').value;
-  const rows=[['GitPulse',data.demo?'Демо':'GitLab',period.start,period.to,
-    group?projectGroups.display(group):'Все группы',$('scope').value?summary.projects[0].name:'Все проекты']];
-  if(monitoring)rows.push(['Предыдущий период',period.from,period.previousEnd]);
-  if(data.skipped?.length)rows.push(['Неполный отчёт',...data.skipped]);
-  if(summary.incompleteMrs)rows.push(['MR с неполной историей коммитов',summary.incompleteMrs]);
+  const rows=[['GitPulse',data.demo?tr('Демо'):'GitLab',period.start,period.to,
+    group?projectGroups.display(group):tr('Все группы'),$('scope').value?summary.projects[0].name:tr('Все проекты')]];
+  if(monitoring)rows.push([tr('Предыдущий период'),period.from,period.previousEnd]);
+  if(data.skipped?.length)rows.push([tr('Неполный отчёт'),...data.skipped.map(i18n.error)]);
+  if(summary.incompleteMrs)rows.push([tr('MR с неполной историей коммитов'),summary.incompleteMrs]);
   for(const table of tables)rows.push([],...table);
   rows.push([],[$('coverage').textContent]);
   const text=rows.map(row=>row.map(csv).join(';')).join('\r\n');
   const name='gitpulse-'+period.start+'-'+period.to+'.csv';
   if(window.__TAURI__){
     const path=await window.__TAURI__.core.invoke('save_csv',{name,text});
-    status.textContent=path?'CSV сохранён · '+path:'Сохранение отменено';
+    status.textContent=path?tr('CSV сохранён · ')+path:tr('Сохранение отменено');
   }else{
     const link=el('a');
     link.href=URL.createObjectURL(new Blob(['\ufeff',text],{type:'text/csv;charset=utf-8'}));
@@ -467,11 +467,11 @@ $('export').onclick=async()=>{
     link.click();
     link.remove();
     setTimeout(()=>URL.revokeObjectURL(link.href),30000);
-    status.textContent='Файл передан браузеру · '+name;
+    status.textContent=tr('Файл передан браузеру · ')+name;
   }
   }catch(error){
     status.classList.add('failed');
-    status.textContent='Ошибка экспорта · '+(error.message||String(error));
+    status.textContent=tr('Ошибка экспорта · ')+(i18n.error(error.message||String(error)));
   }finally{
     exporting=false;
     $('export').disabled=loadingLines||$('report').hidden;

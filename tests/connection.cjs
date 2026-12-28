@@ -45,7 +45,7 @@ async function check(desktop){
     };
     const dialog={setAttribute(){},querySelector:()=>form};
     const document={body:{append(){}},getElementById:()=>({}),createElement:()=>dialog};
-    const request=script.runInNewContext({window:desktop?{__TAURI__:{core}}:{},document,
+    const request=script.runInNewContext({tr:text=>text,i18n:{locale:'ru-RU',template(){},error:text=>text},window:desktop?{__TAURI__:{core}}:{},document,
       localStorage,sessionStorage,location:{reload(){}},fetch,URL});
     await Promise.resolve();
     await Promise.resolve();

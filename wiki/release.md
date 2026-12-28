@@ -1,5 +1,7 @@
 # Проверка и выпуск версии
 
+[English](en/release.md)
+
 ## Подготовка
 
 1. Согласуйте версию в [desktop/tauri.conf.json](../desktop/tauri.conf.json) и [desktop/Cargo.toml](../desktop/Cargo.toml). При изменении версии библиотеки обновите [корневой манифест](../Cargo.toml). Проверьте оба `Cargo.lock` после изменений. Имя тега не заменяет версию в конфигурации.
@@ -12,8 +14,7 @@
 
 | Артефакт | Что проверить перед распространением |
 |---|---|
-| Windows x64 NSIS | Выбор языка, установка для текущего пользователя, запуск из меню, сохранение CSV и удаление |
-| Windows x64 автономный EXE | Отдельная локальная сборка через [build.cmd](../installer/windows/build.cmd). Проверить установку, обновление и удаление тем же файлом |
+| Windows x64 Inno Setup | Проверьте оба языка, принятие лицензии, отмену, возврат, выбор папки, ярлык, ссылку на документацию, запуск с последнего экрана, CSV и удаление. Для изолированной проверки в тихом режиме после сборки задайте путь к компилятору в `ISCC` и запустите [test.ps1](../installer/windows/test.ps1). |
 | macOS DMG | Наличие Intel и arm64 в универсальной сборке, открытие образа, копирование и запуск на обеих архитектурах |
 | Linux x64 DEB и RPM | В каждом дистрибутиве проверить разрешение зависимостей, запуск из меню, сохранение CSV и удаление |
 
@@ -35,7 +36,7 @@
 
    | Архив Actions | Файл внутри | Имя в релизе |
    |---|---|---|
-   | GitPulse-Windows-x64 | `*-setup.exe` | `GitPulse-Windows-x64-setup.exe` |
+   | GitPulse-Windows-x64 | `GitPulse-Setup-x64.exe` | `GitPulse-Windows-x64-setup.exe` |
    | GitPulse-macOS-universal | `*.dmg` | `GitPulse-macOS-universal.dmg` |
    | GitPulse-Linux-x64 | `*.deb` | `GitPulse-Linux-amd64.deb` |
    | GitPulse-Linux-x64 | `*.rpm` | `GitPulse-Linux-x86_64.rpm` |

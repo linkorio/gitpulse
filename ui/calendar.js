@@ -14,14 +14,15 @@ function mountCalendar(container){
     <div class="weekdays" aria-hidden="true"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div>
     <div class="date-days"></div>
     <div class="bar date-footer"><small>UTC</small><button type="button">Сегодня</button></div>`;
+  i18n.template(dialog);
   container.append(dialog);
   const [close,prev,next,now]=dialog.querySelectorAll('button');
   const [month,year]=dialog.querySelectorAll('select');
   const days=dialog.querySelector('.date-days');
   const dateKey=date=>date.toISOString().slice(0,10);
   const stamp=(y,m,d)=>Date.UTC(y,m,d);
-  const fullDate=new Intl.DateTimeFormat('ru-RU',{dateStyle:'full',timeZone:'UTC'});
-  const monthNames=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+  const fullDate=new Intl.DateTimeFormat(i18n.locale,{dateStyle:'full',timeZone:'UTC'});
+  const monthNames=[tr('Январь'),tr('Февраль'),tr('Март'),tr('Апрель'),tr('Май'),tr('Июнь'),tr('Июль'),tr('Август'),tr('Сентябрь'),tr('Октябрь'),tr('Ноябрь'),tr('Декабрь')];
   monthNames.forEach((name,i)=>month.add(new Option(name,String(i))));
   const dayMs=86400000;
   let input,first,last,cursor;
@@ -107,14 +108,14 @@ function mountCalendar(container){
     draw(field.value?Date.parse(field.value):last,true);
   }
   for(const field of container.querySelectorAll('input[type=date]')){
-    const title=field.id==='from'?'Начало периода':'Конец периода';
+    const title=field.id==='from'?tr('Начало периода'):tr('Конец периода');
     const wrapper=document.createElement('span');
     wrapper.className='date-field';
     const trigger=document.createElement('button');
     trigger.type='button';
     trigger.className='date-trigger';
     trigger.setAttribute('aria-haspopup','dialog');
-    trigger.setAttribute('aria-label','Открыть календарь · '+title);
+    trigger.setAttribute('aria-label',tr('Открыть календарь · ')+title);
     trigger.innerHTML='<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="4"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2"/></svg>';
     field.before(wrapper);
     wrapper.append(field,trigger);

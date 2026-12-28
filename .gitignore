@@ -5,3 +5,4 @@
 team.json
 *.log
 .edge-profile/
+/.gitpulse-cache/

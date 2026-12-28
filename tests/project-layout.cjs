@@ -37,7 +37,7 @@ async function openProject(){
     body:element(),getElementById:get,createElement:element,
     elementFromPoint:x=>grid.children[x],addEventListener:(key,handler)=>events[key]=handler
   };
-  const context=vm.createContext({
+  const context=vm.createContext({tr:text=>text,i18n:{locale:'ru-RU',template(){},error:text=>text},
     document,localStorage,innerWidth:1000,innerHeight:800,
     clearTimeout:noop,setTimeout:noop,cancelAnimationFrame:noop,requestAnimationFrame:fn=>events.frame=fn,
     window:{addEventListener:noop,__TAURI__:{core:{invoke:async()=>({projectId:1,demo:true,mrs:[],issues:[],pipes:[]})}}}

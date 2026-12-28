@@ -1,12 +1,12 @@
 'use strict';
 function mountProfile($,view){
-const labels=['Коммиты','Создал MR','Слил MR','Закрыл без слияния'];
+const labels=[tr('Коммиты'),tr('Создал MR'),tr('Слил MR'),tr('Закрыл без слияния')];
 const iso=d=>d.toISOString().slice(0,10);
 const today=iso(new Date());
 const dayMs=86400000;
-const dayLabel=new Intl.DateTimeFormat('ru-RU',{dateStyle:'long',timeZone:'UTC'});
-const monthLabel=new Intl.DateTimeFormat('ru-RU',{month:'short',timeZone:'UTC'});
-const monthYear=new Intl.DateTimeFormat('ru-RU',{month:'long',year:'numeric',timeZone:'UTC'});
+const dayLabel=new Intl.DateTimeFormat(i18n.locale,{dateStyle:'long',timeZone:'UTC'});
+const monthLabel=new Intl.DateTimeFormat(i18n.locale,{month:'short',timeZone:'UTC'});
+const monthYear=new Intl.DateTimeFormat(i18n.locale,{month:'long',year:'numeric',timeZone:'UTC'});
 const sum=arr=>arr.reduce((a,b)=>a+b,0);
 const empty=()=>[0,0,0,0];
 let response, start, end, chosenDay, lineProgress;
@@ -35,11 +35,11 @@ function value(counts,i){
 function lineValues([added,deleted,missing],commits){
   if(lineProgress&&commits)return ['…','…'];
   if(!response.hasEmail||missing&&missing===commits)return ['—','—'];
-  return [added,deleted].map(n=>n.toLocaleString('ru-RU')+(missing?'*':''));
+  return [added,deleted].map(n=>n.toLocaleString(i18n.locale)+(missing?'*':''));
 }
 function lineText(lines,commits){
   const [added,deleted]=lineValues(lines,commits);
-  return 'Добавлено строк: '+added+' · Удалено строк: '+deleted;
+  return tr('Добавлено строк: ')+added+tr(' · Удалено строк: ')+deleted;
 }
 function detailsFor(date,counts){
   return dayLabel.format(date)+' · '+labels.map((label,i)=>label+': '+value(counts,i)).join(' · ');
@@ -49,7 +49,7 @@ function paint(){
   const weeks=$('weeks');
   weeks.replaceChildren();
   const axis=cell('div','','week axis');
-  for(const label of ['','Пн','','Ср','','Пт','','Вс'])axis.append(cell('span',label));
+  for(const label of ['',tr('Пн'),'',tr('Ср'),'',tr('Пт'),'',tr('Вс')])axis.append(cell('span',label));
   weeks.append(axis);
   let column, total=0, active=0, selected,initial;
   const months=new Map(), totals=empty(),monthLines=new Map(),lines=[0,0,0];
@@ -102,9 +102,9 @@ function paint(){
     if(key===chosenDay||(!chosenDay&&n)||!initial)initial=button;
   }
   initial?.onclick();
-  $('summary').textContent='Действий: '+total+' · Активных дней: '+active+' · Выберите день для подробностей';
+  $('summary').textContent=tr('Действий: ')+total+tr(' · Активных дней: ')+active+tr(' · Выберите день для подробностей');
   $('lineTotals').textContent=lineProgress||lineText(lines,totals[0])+
-    (lines[2]?' · * Частичные данные. Коммитов без статистики строк: '+lines[2]:'');
+    (lines[2]?tr(' · * Частичные данные. Коммитов без статистики строк: ')+lines[2]:'');
   $('grid').replaceChildren();
   labels.forEach((label,i)=>{
     const card=cell('article','');
@@ -147,11 +147,11 @@ async function load(e){
   const params=new URLSearchParams({from,to,lines:'lazy',user:$('login').value.trim(),email:$('email').value.trim()});
   $('results').hidden=true;
   $('error').hidden=true;
-  $('status').textContent='Собираем активность…';
+  $('status').textContent=tr('Собираем активность…');
   $('project').textContent='';
   $('apply').disabled=true;
   try{
-    if(from>to || Date.parse(to)-Date.parse(from)>365*dayMs)throw Error('Выберите период от 1 до 366 дней');
+    if(from>to || Date.parse(to)-Date.parse(from)>365*dayMs)throw Error(tr('Выберите период от 1 до 366 дней'));
     if(!catalog){
       const result=await view.catalog(()=>profileRequest('projects','',signal));
       if(id!==request)return;
@@ -165,19 +165,19 @@ async function load(e){
     if(id!==request)return;
     response=result;
     chosenDay=null;
-    lineProgress=result.lineJobs?.length?'Загружаем строки…':'';
+    lineProgress=result.lineJobs?.length?tr('Загружаем строки…'):'';
     start=Date.parse(from);end=Date.parse(to);
-    $('connection').textContent=response.demo?'Демо · Подключить GitLab':'GitLab';
-    $('project').textContent=response.project+(params.has('project')?'':' · '+response.projectCount);
+    $('connection').textContent=response.demo?tr('Демо · Подключить GitLab'):'GitLab';
+    $('project').textContent=(!params.has('project')&&(!group.value||group.value==='/')?tr(response.project):response.project)+(params.has('project')?'':' · '+response.projectCount);
     $('status').textContent='@'+response.user+' · '+from+' — '+to+' · UTC';
-    if(response.hasEmail&&!response.demo)$('status').textContent+=' · Коммитов только из MR: '+response.mrOnly;
+    if(response.hasEmail&&!response.demo)$('status').textContent+=tr(' · Коммитов только из MR: ')+response.mrOnly;
     $('kind').value='-1';
     $('kind').options[1].disabled=!response.hasEmail;
     const warnings=[];
-    if(response.skipped?.length)warnings.push('Неполный отчёт. Исключены проекты: '+response.skipped.join(' / '));
-    if(response.incompleteMrs)warnings.push('Не удалось полностью загрузить коммиты для '+response.incompleteMrs+' MR. Часть коммитов может отсутствовать.');
+    if(response.skipped?.length)warnings.push(tr('Неполный отчёт. Исключены проекты: ')+response.skipped.map(i18n.error).join(' / '));
+    if(response.incompleteMrs)warnings.push(tr('Не удалось полностью загрузить коммиты для ')+response.incompleteMrs+tr(' MR. Часть коммитов может отсутствовать.'));
     if(!response.hasEmail){
-      warnings.push('Email автора недоступен. Укажите его в фильтре для подсчёта коммитов. Календарь пока учитывает только MR.');
+      warnings.push(tr('Email автора недоступен. Укажите его в фильтре для подсчёта коммитов. Календарь пока учитывает только MR.'));
       $('advanced').open=true;
     }
     $('error').textContent=warnings.join(' ');
@@ -187,7 +187,7 @@ async function load(e){
     if(lineProgress){
       $('apply').disabled=false;
       await loadLines([result],{from,to},signal,(done,total)=>{
-        lineProgress='Загружаем строки '+done+' из '+total;
+        lineProgress=tr('Загружаем строки ')+done+tr(' из ')+total;
         $('lineTotals').textContent=lineProgress;
       });
       if(id!==request)return;
@@ -196,8 +196,8 @@ async function load(e){
     }
   }catch(err){
     if(id!==request)return;
-    $('status').textContent='Не удалось загрузить статистику';
-    $('error').textContent=err.message||String(err);
+    $('status').textContent=tr('Не удалось загрузить статистику');
+    $('error').textContent=i18n.error(err.message||String(err));
     $('error').hidden=false;
   }finally{if(id===request)$('apply').disabled=false}
 }

@@ -2,8 +2,8 @@
 function mountProject($,view){
 const esc = value => String(value ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const catalog = {
-  mrCount: 'Открытые MR', issueCount: 'Открытые задачи', rate: 'Успешные CI', failures: 'Сбои CI',
-  history: 'История пайплайнов', mrs: 'Merge requests', issues: 'Задачи', pipes: 'Пайплайны'
+  mrCount: tr('Открытые MR'), issueCount: tr('Открытые задачи'), rate: tr('Успешные CI'), failures: tr('Сбои CI'),
+  history: tr('История пайплайнов'), mrs: 'Merge requests', issues: tr('Задачи'), pipes: tr('Пайплайны')
 };
 const keys = Object.keys(catalog);
 const storage='gitpulse-layout';
@@ -24,19 +24,19 @@ const grid=$('grid');
 let data,timer,drag;
 function save(){
   try{localStorage.setItem(storage,JSON.stringify(layout))}
-  catch{$('layoutHint').textContent='Не удалось сохранить раскладку. Изменения действуют до перезагрузки.'}
+  catch{$('layoutHint').textContent=tr('Не удалось сохранить раскладку. Изменения действуют до перезагрузки.')}
 }
 function render(){
   if(!data||drag)return;
-  $('connection').textContent=data.demo?'Демо · Подключить GitLab':'GitLab · подключено';
+  $('connection').textContent=data.demo?tr('Демо · Подключить GitLab'):tr('GitLab · подключено');
   grid.innerHTML=layout.widgets.map(widget).join('');
   Array.from(grid.children).forEach((card,i)=>{
     const key=layout.widgets[i];
     card.dataset.widget=key;
     const grip=document.createElement('button');
     grip.className='grip';
-    grip.title='Перетащите на другую карточку или используйте стрелки';
-    grip.setAttribute('aria-label','Переместить виджет «'+catalog[key]+'» стрелками');
+    grip.title=tr('Перетащите на другую карточку или используйте стрелки');
+    grip.setAttribute('aria-label',tr('Переместить виджет «')+catalog[key]+tr('» стрелками'));
     grip.innerHTML='<svg width="16" height="20" viewBox="0 0 16 20" fill="currentColor" aria-hidden="true">'+
       [4,10,16].map(y=>'<circle cx="5" cy="'+y+'" r="1.6"/><circle cx="11" cy="'+y+'" r="1.6"/>').join('')+'</svg>';
     card.prepend(grip);
@@ -47,7 +47,7 @@ function swapWidgets(first,second){
   const a=list.indexOf(first), b=list.indexOf(second);
   if(a<0||b<0||a===b)return;
   [list[a],list[b]]=[list[b],list[a]];
-  $('layoutHint').textContent='«'+catalog[first]+'» и «'+catalog[second]+'» поменялись местами.';
+  $('layoutHint').textContent=tr('«')+catalog[first]+tr('» и «')+catalog[second]+tr('» поменялись местами.');
   save();
   render();
 }
@@ -142,13 +142,13 @@ function widget(key) {
   }
   if(key==='history'){
     const bars=[...pipes].reverse().map(p=>'<i class="'+statusClass(p.status)+'" title="#'+esc(p.id)+' · '+esc(p.branch)+' · '+esc(p.status)+'"></i>').join('');
-    const legend=[['success','Успешно',passed],['failed','Ошибка',failed],['running','В работе',count('running')],['','Прочие',pipes.length-total-count('running')]];
-    return '<article class="full"><div class="bar"><h2>'+catalog[key]+'</h2><small>'+pipes.length+' запусков · новые справа →</small></div>'+
-      (bars?'<div class="history">'+bars+'</div><div class="legend">'+legend.map(([tone,name,n])=>'<span><b class="'+tone+'">●</b>'+name+' · '+n+'</span>').join('')+'</div>':'Нет запусков')+'</article>';
+    const legend=[['success',tr('Успешно'),passed],['failed',tr('Ошибка'),failed],['running',tr('В работе'),count('running')],['',tr('Прочие'),pipes.length-total-count('running')]];
+    return '<article class="full"><div class="bar"><h2>'+catalog[key]+'</h2><small>'+pipes.length+tr(' запусков · новые справа →')+'</small></div>'+
+      (bars?'<div class="history">'+bars+'</div><div class="legend">'+legend.map(([tone,name,n])=>'<span><b class="'+tone+'">●</b>'+name+' · '+n+'</span>').join('')+'</div>':tr('Нет запусков'))+'</article>';
   }
   const list=data[key];
-  return '<article class="wide"><div class="bar"><h2>'+catalog[key]+'</h2><small>Последние '+Math.min(6,list.length)+'</small></div>'+
-    (list.slice(0,6).map(item=>row(key,item)).join('')||'<small>Пока пусто</small>')+'</article>';
+  return '<article class="wide"><div class="bar"><h2>'+catalog[key]+'</h2><small>'+tr('Последние ')+Math.min(6,list.length)+'</small></div>'+
+    (list.slice(0,6).map(item=>row(key,item)).join('')||'<small>'+tr('Пока пусто')+'</small>')+'</article>';
 }
 function statusClass(s){return ['success','failed','running'].includes(s)?s:''}
 function row(key,item){
@@ -174,12 +174,12 @@ const groupPicker=$('groupSelect');
 let catalogProjects=[];
 function fillProjects(preferred){
   const count=projectGroups.populate(catalogProjects,groupPicker.value,picker,preferred,false);
-  $('projectHint').textContent='Проектов: '+count;
+  $('projectHint').textContent=tr('Проектов: ')+count;
 }
 let generation=0;
 async function listProjects(force){
   const {projects,demo}=await view.catalog(()=>request('projects'),force);
-  $('connection').textContent=demo?'Демо · Подключить GitLab':'GitLab';
+  $('connection').textContent=demo?tr('Демо · Подключить GitLab'):'GitLab';
   catalogProjects=projects;
   const params=new URLSearchParams(view.search);
   const linked=params.get('project');
@@ -195,27 +195,27 @@ async function refresh(force=false){
   $('refresh').disabled=true;
   $('reloadProjects').disabled=true;
   $('error').hidden=true;
-  $('sync').textContent='Обновление…';
+  $('sync').textContent=tr('Обновление…');
   try {
     if(picker.disabled)await listProjects(force===true);
     if(version!==generation)return;
     const project=Number(picker.value);
     const result=await request('dashboard',project);
     if(version!==generation)return;
-    if(result.projectId!==project)throw Error('Получены данные другого проекта');
+    if(result.projectId!==project)throw Error(tr('Получены данные другого проекта'));
     data=result;
     try {localStorage.setItem(picker.dataset.key,picker.value)}catch{}
     render();
     $('error').hidden=true;
-    $('sync').textContent='Обновлено в '+new Date().toLocaleTimeString('ru-RU');
+    $('sync').textContent=tr('Обновлено в ')+new Date().toLocaleTimeString(i18n.locale);
   } catch(e) {
     if(version!==generation)return;
     if(picker.disabled){
-      picker.replaceChildren(new Option('Список недоступен',''));
+      picker.replaceChildren(new Option(tr('Список недоступен'),''));
       $('projectHint').textContent='';
     }
-    $('sync').textContent=data?'Показаны предыдущие данные':'Нет данных';
-    $('error').textContent=e.message || String(e);
+    $('sync').textContent=data?tr('Показаны предыдущие данные'):tr('Нет данных');
+    $('error').textContent=i18n.error(e.message || String(e));
     $('error').hidden=false;
   } finally { if(version===generation){$('refresh').disabled=false; $('reloadProjects').disabled=false; schedule()} }
 }
@@ -224,7 +224,7 @@ $('reloadProjects').onclick=()=>{
   groupPicker.disabled=true;
   data=null;
   $('grid').replaceChildren();
-  $('projectHint').textContent='Загрузка проектов…';
+  $('projectHint').textContent=tr('Загрузка проектов…');
   refresh(true);
 };
 groupPicker.onchange=()=>{
@@ -249,7 +249,7 @@ $('edit').onclick=()=>{
   $('interval').value=String(layout.interval);
   function validate(){
     $('saveLayout').disabled=!selected.size;
-    $('selectionHint').textContent=selected.size?'Выбрано: '+selected.size+' из '+keys.length:'Выберите хотя бы один виджет';
+    $('selectionHint').textContent=selected.size?tr('Выбрано: ')+selected.size+tr(' из ')+keys.length:tr('Выберите хотя бы один виджет');
   }
   function options(){
     $('options').replaceChildren();
@@ -269,7 +269,7 @@ $('edit').onclick=()=>{
         const btn=document.createElement('button');
         btn.type='button';
         btn.textContent=delta<0?'↑':'↓';
-        btn.setAttribute('aria-label',catalog[key]+(delta<0?' выше':' ниже'));
+        btn.setAttribute('aria-label',catalog[key]+(delta<0?tr(' выше'):tr(' ниже')));
         btn.disabled=to<0||to>=order.length;
         btn.onclick=()=>{
           [order[i],order[to]]=[order[to],order[i]];

@@ -6,9 +6,9 @@ async function loadLines(reports,{from,to,start=from},signal,progress){
   for(const report of reports){
     for(const [index,job] of report.lineJobs.entries()){
       if(!job)continue; // Уже обработано до переключения режима.
-      const [project,page,sha,day,user]=job;
+      const [project,page,sha,day,user,pageFrom=from,pageTo=to]=job;
       if(day<start)continue;
-      const query=new URLSearchParams({from,to,project,...(page?{page}:{sha})}).toString();
+      const query=new URLSearchParams({from:pageFrom,to:pageTo,project,...(page?{page}:{sha})}).toString();
       if(!batches.has(query))batches.set(query,[]);
       batches.get(query).push({report,index,sha,counts:(user===null?report.lines:report.lines[user])[day]});
     }

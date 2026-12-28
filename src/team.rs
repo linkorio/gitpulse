@@ -1,6 +1,6 @@
 use crate::{
     Source,
-    activity::{Filter, Lines, Origin, scan, utc_day},
+    activity::{Filter, Lines, Origin, cached_scan, utc_day},
     projects::Project,
 };
 use futures::{StreamExt, stream};
@@ -178,11 +178,14 @@ async fn project(
 ) -> Result<Value, String> {
     let base = client.project_base(info.id);
     let mut series = Series::default();
-    series.incomplete_mrs = scan(
+    let store = client.history.project(info.id);
+    series.incomplete_mrs = cached_scan(
         |path| client.fetch(format!("{base}/{path}")),
         f,
         true,
         |item, origin| series.ingest(f, roster, item, origin),
+        &store,
+        jiff::Timestamp::now(),
     )
     .await?;
     let mut jobs = Vec::new();
@@ -192,7 +195,7 @@ async fn project(
             continue;
         }
         lines
-            .resolve(|path| client.fetch(format!("{base}/{path}")))
+            .resolve(|path| client.fetch(format!("{base}/{path}")), &store)
             .await;
     }
     let mut result = series.report(info);
@@ -394,19 +397,23 @@ mod tests {
                 {"id":"external","author_email":"bot@b","committed_date":stamp}])
             }))
         };
-        let missing = futures::executor::block_on(scan(fetch, &f, true, |item, origin| {
-            series.ingest(&f, &roster, item, origin)
-        }))
-        .unwrap();
+        let missing =
+            futures::executor::block_on(crate::activity::scan(fetch, &f, true, |item, origin| {
+                series.ingest(&f, &roster, item, origin)
+            }))
+            .unwrap();
         assert_eq!(missing, 0);
         let lines = series.lines.get_mut("ada").unwrap();
-        futures::executor::block_on(lines.resolve(|path| {
-            assert_eq!(
-                path,
-                format!("repository/commits/{}?stats=true", "a".repeat(40))
-            );
-            std::future::ready(Ok(json!({"stats":{"additions":4,"deletions":7}})))
-        }));
+        futures::executor::block_on(lines.resolve(
+            |path| {
+                assert_eq!(
+                    path,
+                    format!("repository/commits/{}?stats=true", "a".repeat(40))
+                );
+                std::future::ready(Ok(json!({"stats":{"additions":4,"deletions":7}})))
+            },
+            &crate::cache::Store::default(),
+        ));
         assert_eq!(lines.days["2024-01-01"], [4, 7, 0]);
         assert_eq!(lines.days["2024-01-02"], [13, 2, 0]);
         assert_eq!(series.lines.len(), 1);

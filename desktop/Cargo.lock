@@ -1117,7 +1117,9 @@ dependencies = [
  "httparse",
  "jiff",
  "reqwest",
+ "serde",
  "serde_json",
+ "sha2",
  "tokio",
 ]
 

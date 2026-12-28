@@ -4,12 +4,11 @@ const glassUI=(()=>{
   const root=document.documentElement;
   try {root.dataset.theme=localStorage.getItem(key)==='light'?'light':'dark'}
   catch {root.dataset.theme='dark'}
+  root.lang=i18n.language;
   const paths={
     users:'M3 20v-1a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v1 M6 7a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0 M16 4a3.5 3.5 0 0 1 0 6.5 M18 14a5 5 0 0 1 3 5v1',
     user:'M5 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1 M8 7a4 4 0 1 0 8 0 4 4 0 1 0-8 0',
     folder:'M2 7V6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7Z M2 10h20',
-    moon:'M20.5 14A9 9 0 0 1 10 3.5a9 9 0 1 0 10.5 10.5Z',
-    sun:'M7.5 12a4.5 4.5 0 1 0 9 0 4.5 4.5 0 1 0-9 0 M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19',
     refresh:'M20 5v6h-6 M4 19v-6h6 M20 11a8 8 0 0 0-14-4 M4 13a8 8 0 0 0 14 4',
     download:'M12 3v12m-5-5 5 5 5-5 M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4',
     settings:'M3 7h5m5 0h8M3 17h10m5 0h3 M8 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0 M13 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0',
@@ -54,18 +53,56 @@ const glassUI=(()=>{
   document.addEventListener('DOMContentLoaded',()=>{
     icons(document);
     const button=document.getElementById('theme');
-    const render=()=>{
-      const light=root.dataset.theme==='light';
-      button.replaceChildren(icon(light?'moon':'sun'));
-      button.title=light?'Включить тёмную тему':'Включить светлую тему';
-      button.setAttribute('aria-label',button.title);
-    };
+    button.replaceChildren(icon('settings'));
+    button.title=tr('Настройки');
+    button.setAttribute('aria-label',button.title);
+    button.setAttribute('aria-haspopup','dialog');
+    const dialog=document.createElement('dialog');
+    dialog.className='preferences';
+    dialog.setAttribute('aria-labelledby','preferencesTitle');
+    dialog.innerHTML=`
+      <form method="dialog">
+        <div class="bar"><h2 id="preferencesTitle">Настройки</h2><button aria-label="Закрыть" value="cancel">×</button></div>
+        <label>Язык / Language<select name="language"><option value="ru" lang="ru">Русский</option><option value="en" lang="en">English</option></select></label>
+        <label>Тема<select name="theme"><option value="dark">Тёмная</option><option value="light">Светлая</option></select></label>
+        <small hidden>При смене языка страница перезагрузится.</small>
+        <small role="alert" hidden>Не удалось сохранить настройки. Проверьте доступ к локальному хранилищу.</small>
+        <div class="tools"><button type="button" class="connect">Подключение GitLab</button>
+        <button type="button" class="members">Состав команды</button></div>
+        <button class="primary" value="apply">Применить</button>
+      </form>`;
+    i18n.template(dialog);
+    document.body.append(dialog);
+    const form=dialog.querySelector('form');
+    const {language,theme}=form.elements;
+    const hint=form.querySelector('small'),error=form.querySelector('[role=alert]');
+    const members=form.querySelector('.members');
+    language.onchange=()=>{hint.hidden=language.value===i18n.language};
     button.onclick=()=>{
-      root.dataset.theme=root.dataset.theme==='light'?'dark':'light';
-      try{localStorage.setItem(key,root.dataset.theme)}catch{}
-      render();
+      language.value=i18n.language;
+      theme.value=root.dataset.theme;
+      hint.hidden=error.hidden=true;
+      const edit=document.getElementById('editTeam');
+      members.hidden=!edit||edit.hidden||edit.disabled;
+      dialog.showModal();
     };
-    render();
+    for(const [target,id] of [[members,'editTeam'],[form.querySelector('.connect'),'connection']]){
+      target.onclick=()=>{dialog.close();document.getElementById(id)?.click()};
+    }
+    form.onsubmit=event=>{
+      if(event.submitter?.value==='cancel')return;
+      root.dataset.theme=theme.value;
+      const reload=language.value!==i18n.language;
+      try{
+        localStorage.setItem(key,theme.value);
+        if(reload)localStorage.setItem('gitpulse-language',language.value);
+      }catch{
+        event.preventDefault();
+        error.hidden=false;
+        return;
+      }
+      if(reload)location.reload();
+    };
   });
   return {decorate,gradient,icons};
 })();

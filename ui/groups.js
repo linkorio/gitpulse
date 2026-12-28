@@ -2,7 +2,7 @@
 const projectGroups=(()=>{
   // A slash cannot be a GitLab namespace by itself.
   const personal='/';
-  const display=path=>path===personal?'Личные проекты':path.split('/').join(' / ');
+  const display=path=>path===personal?tr('Личные проекты'):path.split('/').join(' / ');
   function contains(project,group){
     if(!group)return true;
     if(group===personal)return !project.group;
@@ -18,11 +18,11 @@ const projectGroups=(()=>{
         path=slash>0?path.slice(0,slash):'';
       }
     }
-    return [...paths].sort(([a],[b])=>a.localeCompare(b,'ru',{numeric:true}));
+    return [...paths].sort(([a],[b])=>a.localeCompare(b,i18n.locale,{numeric:true}));
   }
   function configure(projects,group,preferred=group.value){
     const paths=counts(projects);
-    group.replaceChildren(new Option('Все группы · '+projects.length,''),
+    group.replaceChildren(new Option(tr('Все группы · ')+projects.length,''),
       ...paths.map(([path,n])=>new Option(display(path)+' · '+n,path)));
     group.value=paths.some(([path])=>path===preferred)?preferred:'';
     group.disabled=false;
@@ -52,7 +52,7 @@ const projectGroups=(()=>{
   function populate(projects,group,picker,preferred,allowAll){
     const visible=projects.filter(p=>contains(p,group));
     const options=group?shortOptions(visible):groupedOptions(visible);
-    if(allowAll)options.unshift(new Option('Все проекты · '+visible.length,''));
+    if(allowAll)options.unshift(new Option(tr('Все проекты · ')+visible.length,''));
     picker.replaceChildren(...options);
     const selected=visible.find(p=>String(p.id)===preferred);
     picker.value=selected?String(selected.id):allowAll?'':String(visible[0].id);

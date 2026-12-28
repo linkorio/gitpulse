@@ -1,4 +1,5 @@
 mod activity;
+mod cache;
 mod projects;
 pub use projects::{projects, snapshot};
 mod team;

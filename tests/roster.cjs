@@ -18,7 +18,7 @@ async function check(desktop){
   element('year').value='2025';
   element('windowSize').value='7';
   const report={demo:false,needsTeam:true};
-  const context=vm.createContext({
+  const context=vm.createContext({tr:text=>text,i18n:{locale:'ru-RU',template(){},error:text=>text},
     URL:{createObjectURL(blob){csv=blob.text();return 'blob:test'}},
     document:{body:node(),getElementById:element,createElement:node,createElementNS:node},URLSearchParams,AbortController,Blob,clearTimeout,setTimeout:(fn,ms)=>ms===30000?undefined:setTimeout(fn,ms),
     glassUI:{decorate:noop,gradient:noop},projectGroups:{configure:noop,populate:noop,contains:()=>true},

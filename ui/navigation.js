@@ -16,6 +16,7 @@ function startNavigation(){
     return entry.promise;
   }
   function viewFrom(doc,path){
+    i18n.template(doc);
     const part=selector=>{
       const element=doc.querySelector(selector);
       return doc===document?element:document.importNode(element,true);
@@ -64,7 +65,7 @@ function startNavigation(){
   for(const path of routes.keys()){
     if(path===initial)continue;
     const html=desktop?templates.then(pages=>pages[path]):fetch(path,{redirect:'error'}).then(r=>{
-      if(!r.ok)throw Error('Раздел недоступен');
+      if(!r.ok)throw Error(tr('Раздел недоступен'));
       return r.text();
     });
     pending.set(path,html.then(text=>{

@@ -2,38 +2,39 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
+msg() { case "${LC_ALL:-${LC_MESSAGES:-${LANG:-en}}}" in ru*) printf '%s' "$1" ;; *) printf '%s' "$2" ;; esac; }
 fail() { printf '%s\n' "$1" >&2; exit 1; }
 case "$(uname -s)" in
   Darwin) format=dmg ;;
   Linux)
     if command -v apt >/dev/null; then format=deb
     elif command -v dnf >/dev/null; then format=rpm
-    else fail 'Поддерживаются системы с apt или dnf.'
+    else fail "$(msg 'Поддерживаются системы с apt или dnf.' 'This installer requires apt or dnf.')"
     fi ;;
-  *) fail 'Запустите установщик на macOS или Linux.' ;;
+  *) fail "$(msg 'Запустите установщик на macOS или Linux.' 'Run this installer on macOS or Linux.')" ;;
 esac
 
 for tool in cargo rustc npx; do
-  command -v "$tool" >/dev/null || fail "Не найден $tool. Проверьте требования в INSTALL.md."
+  command -v "$tool" >/dev/null || fail "$(msg "Не найден $tool. Проверьте требования в INSTALL.md." "Missing $tool. See INSTALL.en.md for prerequisites.")"
 done
 unset GITLAB_URL GITLAB_TOKEN GITLAB_PROJECT_ID
 cd desktop
 export CARGO_TARGET_DIR="$PWD/target"
-printf 'Сборка GitPulse (%s). При первом запуске потребуется интернет.\n' "$format"
+echo "$(msg "Сборка GitPulse ($format). При первом запуске потребуется интернет." "Building GitPulse ($format). The first run requires internet access.")"
 npx --yes '@tauri-apps/cli@2' build --bundles "$format" -- --locked
 
 shopt -s nullglob
 packages=("$CARGO_TARGET_DIR/release/bundle/$format/"*."$format")
-[[ ${#packages[@]} -eq 1 ]] || fail "Проверьте содержимое $CARGO_TARGET_DIR/release/bundle/$format. Ожидался один пакет."
+[[ ${#packages[@]} -eq 1 ]] || fail "$(msg "Ожидался один пакет в" "Expected one package in") $CARGO_TARGET_DIR/release/bundle/$format"
 package=${packages[0]}
-printf 'Пакет создан: %s\n' "$package"
+printf '%s %s\n' "$(msg 'Пакет создан:' 'Package created:')" "$package"
 if [[ "$format" == dmg ]]; then
-  echo 'Перетащите GitPulse в «Программы» в открывшемся окне.'
+  echo "$(msg 'Перетащите GitPulse в «Программы» в открывшемся окне.' 'Drag GitPulse to Applications in the new window.')"
   open "$package"
   exit 0
 fi
 
-printf 'Установить пакет через sudo? [y/N] '
+msg 'Установить пакет через sudo? [y/N] ' 'Install with sudo? [y/N] '
 read -r answer || exit 0
 case "$answer" in
   y|Y|д|Д)
@@ -42,5 +43,5 @@ case "$answer" in
     else
       sudo dnf install "$package"
     fi ;;
-  *) echo 'Пакет оставлен для ручной установки.' ;;
+  *) echo "$(msg 'Пакет оставлен для ручной установки.' 'Package saved for manual installation.')" ;;
 esac

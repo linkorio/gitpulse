@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
-const scripts=['lines','groups','activity'].map(name=>new vm.Script(fs.readFileSync('ui/'+name+'.js','utf8')));
+const scripts=['i18n','lines','groups','activity'].map(name=>new vm.Script(fs.readFileSync('ui/'+name+'.js','utf8')));
 const projects=[{id:1,name:'org/tools/api',group:'org/tools'},{id:2,name:'org/web',group:'org'}];
 const noop=()=>{};
 function element(){
@@ -10,7 +10,7 @@ function element(){
     append(...items){this.children.push(...items);this.firstChild=this.children[0]},
     replaceChildren(...items){this.children=[];this.append(...items)}};
 }
-async function check(desktop){
+async function check(desktop,en){
   const nodes={},node=id=>nodes[id]??=element();
   node('period').value='30';
   const queries=[];
@@ -26,7 +26,7 @@ async function check(desktop){
     const day=params.get('to');
     return {lineJobs:[[1,1,"abc",day,null]],days:{[day]:[2,0,0,0]},lines:{[day]:[0,0,2]},user:'alex',project:'test',projectCount:2,hasEmail:true,skipped:['test/skipped'],mrOnly:17,incompleteMrs:2};
   }
-  const context=vm.createContext({
+  const context=vm.createContext({localStorage:{getItem:()=>en?'en':'ru'},
     document:{getElementById:node,createElement:element},
     window:desktop?{__TAURI__:{core:{invoke:(name,args)=>answer(name,args.query)}}}:{},
     gitLabFetch:async url=>{
@@ -43,14 +43,14 @@ async function check(desktop){
   assert.equal(nodes.results.hidden,false,nodes.error.textContent);
   assert.match(nodes.error.textContent,/test\/skipped/);
   assert.match(nodes.error.textContent,/2 MR/);
-  assert.match(nodes.status.textContent,/только из MR: 17/);
-  assert.match(nodes.lineTotals.textContent,/Загружаем строки/);
+  assert.match(nodes.status.textContent,en?/only in MRs: 17/:/только из MR: 17/);
+  assert.match(nodes.lineTotals.textContent,en?/Loading line stats/:/Загружаем строки/);
   assert.equal(nodes.apply.disabled,false);
   release({abc:[31,7]});
   await new Promise(resolve=>setTimeout(resolve,0));
-  assert.match(nodes.lineTotals.textContent,/Добавлено строк: 31\* · Удалено строк: 7\*/);
-  assert.match(nodes.summary.textContent,/Действий: 2 · Активных дней: 1/);
-  assert.match(nodes.day.children.at(-1).textContent,/Удалено строк: 7/);
+  assert.match(nodes.lineTotals.textContent,en?/Lines added: 31\* · Lines deleted: 7\*/:/Добавлено строк: 31\* · Удалено строк: 7\*/);
+  assert.match(nodes.summary.textContent,en?/Actions: 2 · Active days: 1/:/Действий: 2 · Активных дней: 1/);
+  assert.match(nodes.day.children.at(-1).textContent,en?/Lines deleted: 7/:/Удалено строк: 7/);
   assert.equal(nodes.rows.children[0].children.at(-1).textContent,'7*');
   nodes.profileProject.value='2';
   nodes.profileGroup.value='org/tools';
@@ -65,4 +65,4 @@ async function check(desktop){
   assert.equal(queries.at(-1).get('project'),'1');
   assert.equal(nodes.results.hidden,false);
 }
-Promise.all([check(false),check(true)]).then(()=>console.log('OK: web, Tauri'));
+Promise.all([check(false,false),check(true,false),check(false,true),check(true,true)]).then(()=>console.log('OK: web, Tauri'));

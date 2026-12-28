@@ -36,5 +36,11 @@ async function check(desktop){
   assert.equal(calls.length,7);
   assert.deepEqual(report.lines.alex[day],[8,7,1]);
   assert.deepEqual(report.lines.sam[day],[2,1,0]);
+
+  calls.length=0;
+  const split={lines:{[day]:[0,0,1]},lineJobs:[[1,1,'a',day,null,day,'2025-01-31']]};
+  await context.loadLines([split],{from:day,to:'2025-12-31'},new AbortController().signal,()=>{});
+  assert.equal(new URLSearchParams(calls[0]).get('to'),'2025-01-31');
+  assert.deepEqual(split.lines[day],[3,2,0]);
 }
 Promise.all([check(false),check(true)]).then(()=>console.log('OK: web, Tauri'));
