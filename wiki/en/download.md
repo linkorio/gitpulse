@@ -1,12 +1,14 @@
 # Download GitPulse
 
+GitPulse runs locally and collects no usage statistics. [Privacy policy](../../PRIVACY.en.md)
+
 ## Windows x64
 
 **[Download GitPulse 0.1.0 for Windows x64 (EXE)](https://raw.githubusercontent.com/linkorio/gitpulse/main/downloads/GitPulse-Windows-x64-setup.exe)**
 
-Run the installer, choose a language and follow the wizard. Windows may show a warning because the installer is unsigned.
+Run the installer, choose a language and follow the wizard. Both files list Linkorio in their company metadata. Windows may show an unknown publisher warning because the installer is unsigned.
 
-SHA-256 `2CFFDE058F536A2E767FB87C49C9466330D184FF72978E85019CAB43F0DBA6B8`
+SHA-256 `8D1BAB420DE88C0497B33897989736538A50EC2766297D1B9FBF81D1C1A82F18`
 
 ## macOS and Linux
 

@@ -7,6 +7,13 @@ $version = (Get-Content -Raw desktop/tauri.conf.json | ConvertFrom-Json).version
 & $env:ISCC /Q "/DTestBuild=$root" "/DVersion=$version" "/DPayload=$payload" installer/windows/GitPulse.iss
 if ($LASTEXITCODE) { throw 'Test installer build failed' }
 $setup = Join-Path $root 'GitPulse-Setup-x64.exe'
+foreach ($binary in $payload, $setup) {
+    $info = (Get-Item -LiteralPath $binary).VersionInfo
+    # Inno Setup pads version strings with spaces.
+    if ($info.CompanyName.TrimEnd() -cne 'Linkorio' -or $info.ProductName.TrimEnd() -cne 'GitPulse') {
+        throw "Unexpected publisher or product name in $binary"
+    }
+}
 
 function Invoke-GitPulseTestPackage($path, $options) {
     $result = Start-Process -FilePath $path -WindowStyle Hidden -Wait -PassThru -ArgumentList (

@@ -21,7 +21,8 @@ OutputDir=..\..\desktop\target
 #endif
 AppName={#Product}
 AppVersion={#Version}
-AppPublisher=GitPulse
+AppPublisher=Linkorio
+VersionInfoCompany=Linkorio
 AppPublisherURL=https://github.com/linkorio/gitpulse
 AppSupportURL={#Docs}
 DefaultDirName={localappdata}\Programs\GitPulse
