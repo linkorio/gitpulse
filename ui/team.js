@@ -139,6 +139,7 @@ function render(){
   makeTable('projects',['Участник',...projects.map(p=>p.name),'Всего'],rows.map(r=>[r.login,...r.byProject.map(([,n])=>n),r.totals[0]]),true);
   tables.push([['Период',...titles],...[...summary.trend].map(([k,v])=>[k,...v])]);
   const missing=projects.reduce((n,p)=>n+p.unmatched,0);
+  $('reviewAuthors').hidden=data.demo||!projects.some(p=>p.unmatchedAuthors?.length);
   $('coverage').textContent='Вне списка команды: '+missing+' коммитов за '+period.from+' — '+period.to+'. Они исключены из итогов.';
   const recovered=projects.reduce((n,p)=>n+(p.mrOnly||0),0);
   if(!data.demo)$('coverage').textContent+=' За этот же период учтено коммитов команды только из MR: '+recovered+'.';
@@ -159,14 +160,21 @@ function schedule(){
     refresh();
   },minutes*60000);
 }
-const rosterKey='gitpulse-roster';
+let rosterKey;
+async function teamHost(){
+  if(window.__TAURI__)return window.__TAURI__.core.invoke('team_host');
+  const response=await gitLabFetch('/api/team-host');
+  if(!response.ok)throw Error('Не удалось определить адрес GitLab для команды.');
+  return response.json();
+}
 const reports=new Map();
-function rosterConfig(rows){
+function rosterConfig(rows,fromFile=false){
   const members=Object.create(null),used=new Set();
   for(const [name,list] of rows){
     const login=name.trim().replace(/^@/,'').toLowerCase();
     if(!/^[a-z0-9._-]+$/.test(login))throw Error('Проверьте логин GitLab.');
     if(members[login])throw Error('Логин повторяется. Укажите все адреса в одной строке.');
+    if(fromFile&&!list.trim())continue;
     const emails=list.split(',').map(s=>s.trim().toLowerCase());
     for(const email of emails){
       if(!email.includes('@'))throw Error('Укажите почту для каждого участника.');
@@ -175,6 +183,7 @@ function rosterConfig(rows){
     }
     members[login]=emails;
   }
+  if(fromFile)return {aliases:members};
   if(!Object.keys(members).length)throw Error('Добавьте хотя бы одного участника.');
   return {members};
 }
@@ -183,31 +192,128 @@ function addMember(name='',emails=[]){
   const [login,mail]=row.querySelectorAll('input');
   login.value=name;
   mail.value=emails.join(', ');
+  if($('useFile').checked){
+    login.readOnly=true;
+    mail.required=false;
+    mail.placeholder='Дополнительная почта';
+    row.querySelector('button').hidden=true;
+  }
   row.querySelector('button').onclick=()=>{
     row.remove();
     if(!$('rosterRows').childElementCount)addMember();
+    showAuthors();
   };
   $('rosterRows').append(row);
   return login;
 }
 function currentRoster(){
-  try{return JSON.parse(sessionStorage.getItem(rosterKey))}
-  catch{return null}
+  if(!rosterKey)return null;
+  let raw;
+  try{raw=localStorage.getItem(rosterKey)}catch{}
+  // До появления постоянных настроек список жил только в открытой вкладке.
+  if(!raw)try{raw=sessionStorage.getItem('gitpulse-roster')}catch{}
+  if(!raw)return null;
+  try{
+    if(new Blob([raw]).size>1024*1024)return null;
+    const {members,aliases}=JSON.parse(raw);
+    return rosterConfig(Object.entries(aliases||members).map(([name,emails])=>[name,emails.join(',')]),!!aliases);
+  }catch{return null}
 }
-$('editTeam').onclick=$('createRoster').onclick=()=>{
+function collectAuthors(projects){
+  const authors=new Map();
+  for(const project of projects){
+    for(const {email,names,commits} of project.unmatchedAuthors||[]){
+      if(!authors.has(email))authors.set(email,{email,names:new Set(),commits:0});
+      const author=authors.get(email);
+      author.commits+=commits;
+      for(const name of names)author.names.add(name);
+    }
+  }
+  return [...authors.values()].sort((a,b)=>b.commits-a.commits||a.email.localeCompare(b.email));
+}
+let authors=[],limit=30;
+function showAuthors(){
+  if(!authors.length)return;
+  const rows=Array.from($('rosterRows').children,row=>row.querySelectorAll('input'));
+  const used=new Set(rows.flatMap(([,mail])=>mail.value.split(',').map(s=>s.trim().toLowerCase())));
+  const available=authors.filter(a=>!used.has(a.email));
+  $('authorTitle').textContent='Авторы вне команды · адресов: '+available.length;
+  const query=$('authorSearch').value.trim().toLowerCase();
+  const matches=available.filter(a=>[a.email,...a.names].some(v=>v.toLowerCase().includes(query)));
+  const list=$('authorList');
+  list.replaceChildren();
+  if(!matches.length)list.append(el('small',available.length?'Ничего не найдено':'Все адреса добавлены в форму.'));
+  for(const {email,names,commits} of matches.slice(0,limit)){
+    const row=el('div','','author-row');
+    const info=el('div');
+    info.append(el('strong',[...names].join(' · ')||'Без имени'),el('span',email),el('small','Коммитов: '+commits));
+    const select=el('select');
+    select.setAttribute('aria-label','Участник для '+email);
+    select.add(new Option('Выбрать участника',''));
+    rows.forEach(([login],i)=>{
+      if(login.value.trim())select.add(new Option(login.value.trim(),String(i)));
+    });
+    select.onchange=()=>{
+      if(!select.value)return;
+      const [login,mail]=rows[Number(select.value)];
+      mail.value=[mail.value.trim(),email].filter(Boolean).join(', ');
+      $('authorFeedback').textContent='В форму добавлен адрес '+email+' для '+login.value+'.';
+      showAuthors();
+    };
+    row.append(info,select);
+    list.append(row);
+  }
+  $('moreAuthors').hidden=matches.length<=limit;
+}
+$('moreAuthors').onclick=()=>{limit+=30;showAuthors()};
+$('authorSearch').onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};
+$('authorSearch').oninput=()=>{limit=30;showAuthors()};
+$('rosterRows').oninput=showAuthors;
+function openRoster(review=false){
   const roster=currentRoster();
-  $('rosterRows').replaceChildren();
+  const loaded=!$('report').hidden&&!!summary;
+  authors=loaded?collectAuthors(summary.projects):[];
+  $('unknownAuthors').hidden=!authors.length;
+  $('unknownAuthors').open=review;
+  $('authorSearch').value=$('authorFeedback').textContent='';
+  $('authorPeriod').textContent=loaded?'Выбранные проекты за '+period.from+' — '+period.to:'';
+  limit=30;
   $('rosterError').hidden=true;
   $('resetRoster').hidden=!roster;
-  if(roster)for(const [login,emails] of Object.entries(roster.members))addMember(login,emails);
-  else addMember();
+  const fileUsers=loaded&&!roster?.members?data.members:Object.keys(roster?.aliases||{});
+  const useFile=loaded||(!!roster?.aliases&&$('setupTeam').hidden);
+  $('fileChoice').hidden=!useFile||!fileUsers.length;
+  $('useFile').checked=useFile&&!!fileUsers.length;
+  $('useFile').onchange=()=>{
+    $('rosterRows').replaceChildren();
+    $('fileNote').hidden=!$('useFile').checked;
+    $('addMember').hidden=$('useFile').checked;
+    if($('useFile').checked){
+      for(const login of fileUsers)addMember(login,roster?.aliases?.[login]);
+    }else if(roster?.members){
+      for(const [login,emails] of Object.entries(roster.members))addMember(login,emails);
+    }else addMember();
+    $('authorFeedback').textContent='';
+    showAuthors();
+  };
+  $('useFile').onchange();
   $('rosterDialog').showModal();
-  $('rosterRows').querySelector('input').focus();
-};
+  if(review)$('authorSearch').focus();
+  else $('rosterRows').querySelector('input').focus();
+}
+$('editTeam').onclick=$('createRoster').onclick=()=>openRoster();
+$('reviewAuthors').onclick=()=>openRoster(true);
 $('cancelRoster').onclick=()=>$('rosterDialog').close();
 $('addMember').onclick=()=>addMember().focus();
 $('resetRoster').onclick=()=>{
-  sessionStorage.removeItem(rosterKey);
+  try{
+    localStorage.removeItem(rosterKey);
+    sessionStorage.removeItem('gitpulse-roster');
+  }catch{
+    $('rosterError').textContent='Не удалось удалить сохранённый состав.';
+    $('rosterError').hidden=false;
+    return;
+  }
   reports.clear();
   $('rosterDialog').close();
   refresh();
@@ -216,14 +322,17 @@ $('rosterForm').onsubmit=e=>{
   e.preventDefault();
   try{
     const rows=Array.from($('rosterRows').children,row=>Array.from(row.querySelectorAll('input'),input=>input.value));
-    const config=JSON.stringify(rosterConfig(rows));
+    const draft=rosterConfig(rows,$('useFile').checked);
+    const config=JSON.stringify(draft);
     if(new Blob([config]).size>1024*1024)throw Error('Состав команды превышает 1 МиБ.');
-    sessionStorage.setItem(rosterKey,config);
+    if(draft.aliases&&!Object.keys(draft.aliases).length)localStorage.removeItem(rosterKey);
+    else localStorage.setItem(rosterKey,config);
+    try{sessionStorage.removeItem('gitpulse-roster')}catch{}
     reports.clear();
     $('rosterDialog').close();
     refresh();
   }catch(e){
-    $('rosterError').textContent=e.name==='Error'?e.message:'Не удалось сохранить состав в сеансе.';
+    $('rosterError').textContent=e.name==='Error'?e.message:'Не удалось сохранить состав на устройстве. Проверьте доступ к локальному хранилищу.';
     $('rosterError').hidden=false;
   }
 };
@@ -245,15 +354,20 @@ async function refresh(reuse=false){
     if(monitoring&&!$('end').checkValidity())throw Error('Проверьте конечную дату');
     const next=range($('year').value,monitoring?Number($('windowSize').value):0,$('end').value);
     const query=new URLSearchParams({from:next.from,to:next.to}).toString();
-    const saved=reports.get(monitoring);
-    const cached=reuse===true&&saved?.query===query&&Date.now()-saved.time<60000;
-    let result;
+    const host=await teamHost();
+    if(id!==request)return;
+    rosterKey=host?'gitpulse-roster:'+host:null;
     const roster=currentRoster();
+    const rosterJSON=roster?JSON.stringify(roster):null;
+    const saved=reports.get(monitoring);
+    const cached=reuse===true&&saved?.query===query&&saved.host===host&&
+      saved.rosterJSON===rosterJSON&&Date.now()-saved.time<60000;
+    let result;
     if(cached)result=saved.result;
     else if(window.__TAURI__)result=await window.__TAURI__.core.invoke('team',{query,roster});
     else{
       const options={signal:controller.signal};
-      if(roster)Object.assign(options,{method:'POST',body:JSON.stringify(roster)});
+      if(roster)Object.assign(options,{method:'POST',body:rosterJSON});
       const r=await gitLabFetch('/api/team?'+query,options);
       result=await r.json();
       if(!r.ok)throw Error(result.error);
@@ -268,7 +382,7 @@ async function refresh(reuse=false){
     }
     data=result;period=next;
     const time=cached?saved.time:Date.now();
-    reports.set(monitoring,{query,time,result});
+    reports.set(monitoring,{query,time,result,host,rosterJSON});
     const scope=$('scope');
     const group=$('groupSelect');
     projectGroups.configure(data.projects,group);
@@ -279,7 +393,7 @@ async function refresh(reuse=false){
   }catch(e){
     if(id!==request)return;
     $('status').textContent='Отчёт недоступен';
-    $('editTeam').hidden=false;
+    $('editTeam').hidden=!rosterKey;
     $('error').textContent=e.message||String(e);
     $('error').hidden=false;
   }finally{if(id===request){$('refresh').disabled=false;schedule()}}

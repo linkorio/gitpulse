@@ -205,6 +205,16 @@ async fn handle(mut socket: TcpStream, source: &Option<Source>) -> io::Result<()
         "/navigation.js" => ("text/javascript", include_str!("../ui/navigation.js")),
         "/theme.js" => ("text/javascript", include_str!("../ui/theme.js")),
         "/connection.js" => ("text/javascript", include_str!("../ui/connection.js")),
+        "/api/team-host" => {
+            let host = source.as_ref().map(Source::host);
+            return respond(
+                &mut socket,
+                "200 OK",
+                "application/json",
+                &serde_json::json!(host).to_string(),
+            )
+            .await;
+        }
         "/api/connect" => {
             let result = match custom.as_ref() {
                 Some(candidate) => candidate.verify().await,

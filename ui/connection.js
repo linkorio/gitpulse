@@ -2,6 +2,7 @@
 
 const gitLabFetch=(()=>{
   const key='gitpulse-connection';
+  const defaultsKey='gitpulse-connection-defaults';
   const desktop=window.__TAURI__?.core;
   const trigger=document.getElementById('connection');
   const dialog=document.createElement('dialog');
@@ -36,7 +37,8 @@ const gitLabFetch=(()=>{
           <label class="setting"><input type="checkbox" name="dns" checked>Разрешать DNS через прокси</label>
         </fieldset>
       </div>
-      <small>${desktop?'Настройки действуют до закрытия приложения.':'Настройки хранятся в сеансе этой вкладки.'} Адрес и токен не записываются в базу данных.</small>
+      <small>Адрес и прокси сохраняются на этом устройстве. Токен действует только в текущем сеансе.</small>
+      <button type="button" class="forget" hidden>Забыть адрес и прокси</button>
       <div role="alert"></div>
       <div class="tools">
         <button type="button" class="disconnect">Отключить</button>
@@ -63,8 +65,26 @@ const gitLabFetch=(()=>{
   const headers=({host,token,proxy})=>({'X-GitLab-Host':host,'X-GitLab-Token':token,
     ...(proxy?{'X-GitLab-Proxy':proxy}:{})});
 
+  const forget=form.querySelector('.forget');
+  function defaults(){
+    try{
+      const data=JSON.parse(localStorage.getItem(defaultsKey));
+      if(!data)return null;
+      const url=new URL(data.host);
+      if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)return null;
+      if(data.proxy){
+        const proxy=new URL(data.proxy);
+        if(!['http:','https:','socks5:','socks5h:'].includes(proxy.protocol)||
+          proxy.username||proxy.password||proxy.search||proxy.hash||!proxy.hostname)return null;
+      }
+      return data;
+    }catch{return null}
+  }
   async function render(){
-    const {host,proxy}=(desktop?await desktop.invoke('connection_settings'):stored())||{};
+    const active=desktop?await desktop.invoke('connection_settings'):stored();
+    const saved=defaults();
+    forget.hidden=!saved;
+    const {host,proxy}=active||saved||{};
     useProxy.checked=!!proxy;
     if(proxy){
       const url=new URL(proxy);
@@ -76,10 +96,18 @@ const gitLabFetch=(()=>{
     }
     showProxy();
     address.value=host||'';
-    disconnect.hidden=!host;
-    if(host)trigger.textContent='GitLab · подключено';
+    disconnect.hidden=!active;
+    if(active)trigger.textContent='GitLab · подключено';
   }
   render().catch(()=>{disconnect.hidden=true});
+  forget.onclick=async()=>{
+    try{
+      localStorage.removeItem(defaultsKey);
+      form.reset();
+      await render();
+      message.textContent='Сохранённые адрес и прокси удалены.';
+    }catch{message.textContent='Не удалось удалить настройки.'}
+  };
   trigger.onclick=()=>{
     message.textContent='';
     dialog.showModal();
@@ -131,6 +159,11 @@ const gitLabFetch=(()=>{
         const result=await fetch('/api/connect',{headers:headers(candidate),redirect:'error'});
         if(!result.ok)throw (await result.json()).error;
         sessionStorage.setItem(key,JSON.stringify(candidate));
+      }
+      try{
+        localStorage.setItem(defaultsKey,JSON.stringify({host:candidate.host,proxy:candidate.proxy}));
+      }catch{
+        window.alert('Подключение установлено, но не удалось сохранить адрес и прокси на устройстве.');
       }
       sessionStorage.removeItem('gitpulse-roster');
       secret.value='';

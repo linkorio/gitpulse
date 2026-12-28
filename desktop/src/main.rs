@@ -42,6 +42,15 @@ fn connection_settings(source: tauri::State<'_, Connection>) -> Option<serde_jso
 }
 
 #[tauri::command]
+fn team_host(source: tauri::State<'_, Connection>) -> Option<String> {
+    source
+        .current()
+        .as_ref()
+        .as_ref()
+        .map(|s| s.host().to_owned())
+}
+
+#[tauri::command]
 fn disconnect(source: tauri::State<'_, Connection>) {
     *source.active.lock().unwrap() = None;
 }
@@ -77,7 +86,10 @@ async fn team(
     use tauri::Manager;
     let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
     let mut path = config.join("team.json");
-    if roster.is_none() && !path.exists() && std::path::Path::new("team.json").is_file() {
+    let uses_file = roster
+        .as_ref()
+        .is_none_or(|value| value.get("aliases").is_some());
+    if uses_file && !path.exists() && std::path::Path::new("team.json").is_file() {
         path = "team.json".into();
     }
     gitpulse::team_report(&source.current(), &query, &path, roster).await
@@ -117,6 +129,7 @@ fn main() {
             connect,
             disconnect,
             connection_settings,
+            team_host,
             dashboard,
             activity,
             team,

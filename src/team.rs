@@ -46,6 +46,22 @@ impl Roster {
         }
         Ok(Self { users, emails })
     }
+
+    fn extend_from_form(&mut self, aliases: &Value) -> Result<(), String> {
+        let extra = Self::parse(&json!({"members": aliases}))?;
+        if !extra.users.is_subset(&self.users) {
+            return Err(
+                "Состав team.json изменился. Сбросьте дополнительные адреса в форме.".into(),
+            );
+        }
+        for (email, login) in extra.emails {
+            if self.emails.get(&email).is_some_and(|owner| owner != &login) {
+                return Err("В team.json этот адрес принадлежит другому участнику. Проверьте дополнительные адреса.".into());
+            }
+            self.emails.insert(email, login);
+        }
+        Ok(())
+    }
 }
 
 // One sparse series per project and person. Only aggregates leave the server.
@@ -53,6 +69,7 @@ impl Roster {
 struct Series {
     days: BTreeMap<String, BTreeMap<String, [u32; 4]>>,
     unmatched: u32,
+    authors: BTreeMap<String, (BTreeSet<String>, u32)>,
     mr_only: u32,
     incomplete_mrs: usize,
 }
@@ -86,7 +103,18 @@ impl Series {
                         self.mr_only += 1;
                     }
                 } else {
-                    self.unmatched += 1
+                    self.unmatched += 1;
+                    if email.contains('@') && !email.contains([',', '\r', '\n']) {
+                        let (names, count) = self.authors.entry(email).or_default();
+                        *count += 1;
+                        if let Some(name) = v["author_name"]
+                            .as_str()
+                            .map(str::trim)
+                            .filter(|n| !n.is_empty())
+                        {
+                            names.insert(name.to_owned());
+                        }
+                    }
                 }
             }
         } else {
@@ -123,6 +151,9 @@ impl Series {
         let mut result = project.summary();
         result["days"] = json!(self.days);
         result["unmatched"] = json!(self.unmatched);
+        result["unmatchedAuthors"] = Value::Array(self.authors.into_iter()
+            .map(|(email, (names, commits))| json!({"email":email,"names":names,"commits":commits}))
+            .collect());
         result["mrOnly"] = json!(self.mr_only);
         result["incompleteMrs"] = json!(self.incomplete_mrs);
         result
@@ -220,12 +251,16 @@ pub async fn team_report(
     let Some(client) = source else {
         return Ok(demo(&f));
     };
-    let config = match config {
-        Some(config) => config,
-        None => match std::fs::read_to_string(path) {
-            Ok(text) => serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(
-                |_| "Ошибка JSON в team.json. Исправьте файл или задайте состав в приложении.",
-            )?,
+    let aliases = config.as_ref().and_then(|v| v.get("aliases"));
+    let mut roster = match config.as_ref() {
+        Some(config) if aliases.is_none() => Roster::parse(config)?,
+        _ => match std::fs::read_to_string(path) {
+            Ok(text) => {
+                let file = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(
+                    |_| "Ошибка JSON в team.json. Исправьте файл или задайте состав в приложении.",
+                )?;
+                Roster::parse(&file)?
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(json!({"demo":false,"needsTeam":true}));
             }
@@ -235,7 +270,9 @@ pub async fn team_report(
             ),
         },
     };
-    let roster = Roster::parse(&config)?;
+    if let Some(extra) = aliases {
+        roster.extend_from_form(extra)?;
+    }
     let catalog = client.catalog(true).await?;
     let results = stream::iter(catalog)
         .map(|p| {
@@ -336,6 +373,35 @@ mod tests {
         assert_eq!(series.days["sam"]["2024-01-02"], [0, 1, 0, 0]);
         assert_eq!(series.mr_only, 1);
         assert_eq!(series.unmatched, 1);
+    }
+    #[test]
+    fn unknown_authors_group_by_email_until_confirmed() {
+        let mut team = Roster::parse(&json!({"members":{"ada":["a@b"],"sam":["s@b"]}})).unwrap();
+        let f = Filter::parse("from=2024-01-01&to=2024-12-31").unwrap();
+        let mut series = Series::default();
+        for (name, email) in [
+            ("Ada", " X@B "),
+            ("A.", "x@b"),
+            ("Other", ""),
+            ("Bad", "a@b,c@d"),
+        ] {
+            let item = json!({"author_email":email,"author_name":name,"committed_date":"2024-02-01T00:00:00Z"});
+            series.ingest(&f, &team, &item, Origin::Original).unwrap();
+        }
+        let report = series.report(&Project::new(1, "example/repo", &Value::Null));
+        assert_eq!(report["unmatched"], 4);
+        assert_eq!(
+            report["unmatchedAuthors"],
+            json!([{"email":"x@b","names":["A.","Ada"],"commits":2}])
+        );
+        team.extend_from_form(&json!({"ada":["x@b"]})).unwrap();
+        assert_eq!(team.emails["x@b"], "ada");
+        assert_eq!(team.emails["a@b"], "ada");
+        assert!(team.extend_from_form(&json!({"sam":["x@b"]})).is_err());
+        assert!(
+            team.extend_from_form(&json!({"unknown":["new@b"]}))
+                .is_err()
+        );
     }
     #[test]
     fn rejects_ambiguous_author() {

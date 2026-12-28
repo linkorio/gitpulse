@@ -32,9 +32,20 @@
   <form id="rosterForm" autocomplete="off">
     <div class="bar"><h2 id="rosterTitle">Состав команды</h2><button type="button" id="cancelRoster" aria-label="Закрыть">×</button></div>
     <small>Логин GitLab нужен для учёта MR, почта автора — для коммитов. Несколько адресов укажите через запятую.</small>
+    <label id="fileChoice" hidden><input type="checkbox" id="useFile"> Дополнить состав из team.json</label>
+    <small id="fileNote" hidden>Здесь видны только дополнительные адреса. Снимите флажок, чтобы задать отдельный состав.</small>
     <div id="rosterRows"></div>
     <button type="button" id="addMember">+ Добавить участника</button>
-    <small>Состав действует до смены подключения или конца сеанса. Он заменяет список из файла для этого отчёта. Файл останется без изменений.</small>
+    <details id="unknownAuthors" hidden>
+      <summary id="authorTitle"></summary>
+      <small id="authorPeriod"></small>
+      <small>Выберите участника для каждого знакомого адреса. Проверьте почту в строке участника и нажмите «Применить». Привязка действует во всех проектах этого GitLab.</small>
+      <input type="search" id="authorSearch" aria-label="Поиск по имени или почте" placeholder="Поиск по имени или почте">
+      <div id="authorList"></div>
+      <button type="button" id="moreAuthors">Показать ещё</button>
+      <small id="authorFeedback" role="status"></small>
+    </details>
+    <small>Логины и почта сохраняются на этом устройстве для текущего адреса GitLab. Сброс удалит локальный список и вернёт состав из файла, если он есть.</small>
     <div id="rosterError" role="alert" hidden></div>
     <div class="tools"><button type="button" id="resetRoster">Сбросить состав</button><button class="primary" type="submit">Применить</button></div>
   </form>
@@ -66,6 +77,7 @@
 <article class="matrix"><h2 id="matrixTitle"></h2><small id="matrixNote"></small><div class="scroll"><table id="people"></table></div></article>
 <article class="matrix"><h2>Коммиты по проектам</h2><small>Цвет показывает долю проекта в коммитах участника</small><div class="scroll"><table id="projects"></table></div></article>
 <p id="coverage"></p>
+<button type="button" id="reviewAuthors" hidden>Разобрать авторов вне команды</button>
 </section>
 <footer>UTC · Количество действий показывает активность в GitLab. При оценке работы учитывайте сложность задач, ревью и помощь коллегам.</footer>
 </main></body></html>
