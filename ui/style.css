@@ -396,7 +396,7 @@ input[type=checkbox] {accent-color:#886aff; width:17px; height:17px; vertical-al
 
 /* Motion, focus and fallbacks */
 @media (hover:hover) {
-  article:not(.trend,.calendar):hover,button:not(.square,nav button,.date-dialog button,.date-trigger):enabled:hover {
+  article:not(.trend,.calendar):hover,button:not(.square,nav button,.date-dialog button,.date-trigger,.gitlab-settings .cancel):enabled:hover {
     background-color:var(--hover); border-top-color:var(--shine);
     color:var(--ink);
     box-shadow:inset 0 1px 1px var(--edge),0 22px 40px -17px var(--cast);
@@ -558,16 +558,39 @@ input[type=checkbox] {accent-color:#886aff; width:17px; height:17px; vertical-al
 .gitlab-settings .clear {background:#ae303b;color:white;border-color:transparent}
 .gitlab-settings .bar {justify-content:space-between}
 .gitlab-settings h2 {margin:0; font-size:19px}
-.gitlab-settings input:not([type=checkbox],[type=file]),.gitlab-settings select {display:block; width:100%; min-width:0; margin:6px 0 0}
+.gitlab-settings .cancel {
+  flex:none; width:44px; height:44px; padding:0; margin:-8px -8px -8px 0;
+  background:none; border:0; border-radius:0; box-shadow:none;
+  color:var(--muted); transition:color .15s ease;
+}
+.gitlab-settings .cancel:is(:hover,:focus-visible) {color:var(--text)}
+.gitlab-settings .cancel:focus-visible {outline-offset:-4px}
+.gitlab-settings .cancel:active {color:var(--violet)}
+.gitlab-settings input:not([type=checkbox],[type=file]),.gitlab-settings select {width:100%; min-width:0; margin:6px 0 0}
+.gitlab-settings input:not([type=checkbox],[type=file]) {display:block}
+.gitlab-settings .server-list {display:grid; min-width:0}
 .gitlab-settings .proxy {border-block:1px solid var(--line); padding-block:13px}
-.gitlab-settings .setting {cursor:pointer}
-.gitlab-settings input[type=checkbox] {margin:0; padding:0}
-.gitlab-settings fieldset {display:grid; grid-template-columns:1fr 1.5fr .85fr; gap:12px; border:0; margin:14px 0 0; padding:0; min-width:0; font-size:14px}
-.gitlab-settings fieldset label {min-width:0}
+.gitlab-settings .setting {cursor:pointer; justify-content:space-between; gap:12px}
+.gitlab-settings .proxy > .setting {border-top:0}
+.gitlab-settings input[type=checkbox] {flex:none; margin:0; padding:0}
+#proxy-fields {
+  display:grid; grid-template-rows:1fr; opacity:1;
+  transition:grid-template-rows .24s var(--ease),opacity .18s ease;
+}
+#proxy-fields[inert] {grid-template-rows:0fr; opacity:0}
+.gitlab-settings .proxy-content {min-height:0; overflow:hidden; margin-inline:-6px; padding-inline:6px}
+.gitlab-settings fieldset {display:grid; grid-template-columns:120px minmax(0,1fr) 96px; align-items:end; gap:12px; border:0; margin:0; padding:14px 0 6px; min-width:0; font-size:14px}
+#proxy-fields label:not(.setting) {display:grid; grid-template-columns:minmax(0,1fr); gap:6px; min-width:0}
+#proxy-fields :is(select,input:not([type=checkbox])) {margin:0; height:41px}
 .gitlab-settings fieldset .setting {grid-column:1/-1}
+.gitlab-settings .proxy-auth {grid-column:1/-1; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:inherit}
 @media(max-width:500px){
-  .gitlab-settings fieldset {grid-template-columns:1fr 95px}
-  .gitlab-settings fieldset label:first-child {grid-column:1/-1}
+  .gitlab-settings fieldset {grid-template-columns:96px minmax(0,1fr) 72px; column-gap:8px; font-size:13px}
+  #proxy-fields input:not([type=checkbox]) {font-size:13px; padding-inline:7px}
+  #proxy-fields select {font-size:13px; padding:0 28px 0 7px; background-position:right 13px center,right 8px center}
+  @supports (appearance:base-select) and selector(select::picker(select)) {
+    #proxy-fields select {padding-right:8px; gap:4px}
+  }
 }
 .gitlab-settings .tools {justify-content:flex-end; flex-wrap:wrap}
 .gitlab-settings [role=alert]:empty,.gitlab-settings [hidden] {display:none}

@@ -13,7 +13,7 @@ async function check(desktop){
   const node=()=>({click:noop,remove:noop,value:'',add:noop,setAttribute:noop,close:noop,checkValidity:()=>true,
     children:[],append(...items){this.children.push(...items)},prepend:noop,
     replaceChildren(){this.children=[]},showModal:noop,focus:noop,querySelector:node,classList:{add:noop,remove:noop},
-    createTHead:node,createTBody(){return this.body=node()},insertRow(){return this.row=node()}});
+    createTHead(){return this.head=node()},createTBody(){return this.body=node()},insertRow(){return this.row=node()}});
   const element=id=>nodes[id]??=node();
   element('year').value='2025';
   element('windowSize').value='7';
@@ -103,11 +103,15 @@ async function check(desktop){
   assert.equal(nodes.report.hidden,false,nodes.error.textContent);
   assert.match(nodes.coverage.textContent,/только из MR: 18/);
   assert.match(nodes.error.textContent,/2 MR/);
+  const headers=()=>nodes.people.head.row.children.map(cell=>cell.textContent);
+  assert.ok(!headers().includes('Закрыл MR'));
+  assert.equal(headers().length,nodes.people.body.row.children.length);
   const values=()=>nodes.people.body.row.children.map(cell=>cell.textContent);
   assert.deepEqual(values().slice(0,5),['alex',3,25,10,1]);
   assert.match(nodes.error.textContent,/без статистики строк: 1/);
   await nodes.export.onclick();
   assert.match(await csv,/"Добавлено строк";"Удалено строк";"Коммитов без статистики строк"/);
+  assert.match(await csv,/"Закрыл MR"/);
   assert.match(await csv,/"alex";"3";"25";"10";"1"/);
   const choose=()=>{
     const select=nodes.authorList.children[0].children[1];
@@ -143,6 +147,7 @@ async function check(desktop){
   assert.equal(calls.at(-1).members.alex.join(','),'a@example.org,extra@example.org');
   nodes.monitor.onclick();
   await tick();
+  assert.ok(headers().includes('Закрыл MR'));
   nodes.end.value='2025-01-08';
   nodes.end.onchange();
   await tick();

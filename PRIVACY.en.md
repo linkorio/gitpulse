@@ -21,6 +21,7 @@ GitPulse reads information about projects, members, commits, merge requests, iss
 | Data | Where and why it is stored |
 |---|---|
 | Token entered in the form | Used for GitLab requests. The desktop app holds it in process memory. The web version uses the tab’s session storage (`sessionStorage`). Your browser may restore the session. |
+| Proxy username and password | Used to sign in to the selected proxy. Kept in app memory or the tab’s `sessionStorage` until disconnection or the end of the session. Excluded from saved settings and JSON exports. |
 | Settings and team roster | The interface saves the GitLab URL, proxy, language, theme, layout, selected project and team roster in local storage for subsequent sessions. You can also supply a roster in `team.json`. |
 | Profile and team history | To speed up repeat reports, GitPulse caches author names and email addresses, including those of nonmembers, dates, commit and merge request identifiers and line statistics on disk. **The cache is unencrypted.** It does not contain the token itself. |
 | CSV exports | Created at your request and retained as files. Check for personal data and private project names before sharing. |

@@ -35,8 +35,10 @@ Both versions support proxy setup without a terminal. Leave **Use proxy** unchec
 
 1. Start your VPN and SSH tunnel as usual if required.
 2. Open **Connect to GitLab**, enter the HTTPS URL and token, then select **Use proxy**.
-3. Choose SOCKS5, HTTP or HTTPS. Enter the address without a scheme and the port separately. Local SOCKS5 defaults are `127.0.0.1` and `1080`. Keep **Resolve DNS through the proxy** enabled for internal domains.
+3. Choose SOCKS5, HTTP or HTTPS. Enter the address without a scheme and the port separately. Local SOCKS5 defaults are `127.0.0.1` and `1080`. Keep **Resolve DNS through the proxy** enabled for internal domains. If authentication is required, enter both **Proxy username** and **Proxy password**. Otherwise leave both blank.
 4. Click **Connect** to verify access through the proxy. The previous connection survives a failed check.
+
+GitPulse supports Basic authentication for HTTP and HTTPS and username/password authentication for SOCKS5. HTTP and SOCKS5 do not encrypt the password. Use an HTTPS proxy or a secure tunnel to the proxy. Re-enter credentials when reconnecting. Keep them out of the URL and `GITPULSE_PROXY`.
 
 Reopen the form and re-enter your token to change settings. Clear the checkbox and reconnect to restore startup defaults. Connecting successfully without a form proxy removes the previously saved proxy.
 

@@ -34,6 +34,7 @@ async function check(desktop){
     if(name==='save_settings'){exported=args.text;return 'settings.json'}
     if(name==='disconnect'){if(fail)throw Error();assert.equal(args.host,saved.host);setSessions(sessions.slice(1));return}
     assert.equal(name,'connect');
+    seenAuth=args.proxyAuth;
     last=args.proxy;
     if(fail)throw 'Ошибка подключения';
     setSessions([{host:args.host,proxy:args.proxy},...sessions.filter(s=>s.host!==args.host)]);
@@ -43,20 +44,24 @@ async function check(desktop){
       assert.equal(method,'POST');
       assert.equal(headers['X-GitLab-Token'],'test');
     }
+    const auth=headers['X-GitLab-Proxy-Auth'];
+    if(auth)assert.match(auth,/^[\x20-\x7e]+$/);
+    seenAuth=auth?JSON.parse(auth):undefined;
     last=headers['X-GitLab-Proxy'];
     return {ok:!fail,json:async()=>({error:'Ошибка подключения'})};
   }
   async function load(){
     const picker={replaceChildren(){},add(){}},add={},address={focus(){}},secret={},fields={},disconnect={},forget={},message={};
-    const backup={},file={},back={focus(){}},clear={},warning={},credentials={};
+    const backup={},file={},back={focus(){}},clear={},warning={},credentials={},panel={};
     const controls={
+      proxyUser:{value:''},proxyPassword:{value:''},
       useProxy:{checked:false},protocol:{value:'socks5h'},proxyHost:{value:'127.0.0.1',focus(){}},
       port:{valueAsNumber:1080},dns:{checked:true,parentElement:{}}
     };
     const form={
       reset(){},elements:Object.assign([address,secret,fields,...Object.values(controls)],controls),
       querySelectorAll:()=>[address,secret],
-      querySelector:s=>({fieldset:fields,'.servers':picker,'.add-server':add,'.backup':backup,'.back':back,'.clear':clear,'.warning':warning,
+      querySelector:s=>({fieldset:fields,'#proxy-fields':panel,'.servers':picker,'.add-server':add,'.backup':backup,'.back':back,'.clear':clear,'.warning':warning,
         '.credentials':credentials,'[type=file]':file,'.disconnect':disconnect,'.forget':forget,'[role=alert]':message}[s]||{})
     };
     const dialog={setAttribute(){},querySelector:()=>form};
@@ -73,17 +78,30 @@ async function check(desktop){
       secret.value='test';
       return form.onsubmit({preventDefault(){}});
     };
-    return {...controls,picker,add,backup,file,back,clear,warning,address,secret,forget,fields,submit,disconnect,message,request};
+    return {...controls,picker,add,backup,file,back,clear,warning,address,secret,forget,fields,panel,submit,disconnect,message,request};
   }
+  let seenAuth;
   let ui=await load();
-  assert.ok(ui.fields.disabled && ui.fields.hidden);
+  assert.ok(ui.fields.disabled && ui.panel.inert);
   await ui.submit();
   assert.equal(last,undefined);
   ui=await load();
   ui.useProxy.checked=true;
   ui.useProxy.onchange();
-  assert.ok(!ui.fields.disabled && !ui.fields.hidden);
+  assert.ok(!ui.fields.disabled && !ui.panel.inert);
+  ui.useProxy.checked=false;
+  ui.useProxy.onchange();
+  assert.ok(ui.fields.disabled && ui.panel.inert);
+  ui.useProxy.checked=true;
+  ui.useProxy.onchange();
+  assert.ok(!ui.fields.disabled && !ui.panel.inert);
+  ui.proxyUser.value='демо';
   await ui.submit();
+  assert.match(ui.message.textContent,/оба поля/);
+  ui.proxyPassword.value='п"%20@ ';
+  await ui.submit();
+  assert.deepEqual(Array.from(seenAuth),['демо','п"%20@ ']);
+  assert.equal(ui.proxyPassword.value,'');
   const proxy='socks5h://127.0.0.1:1080';
   assert.equal(last,proxy);
   assert.deepEqual(JSON.parse(store.get(defaults)),{host:'https://gitlab.invalid',proxy});

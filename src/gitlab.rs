@@ -34,14 +34,18 @@ fn api_url(host: &str) -> Result<String, String> {
     Ok(format!("{}/api/v4", url.as_str().trim_end_matches('/')))
 }
 
-fn gitlab_client(headers: HeaderMap, proxy: &str) -> Result<Client, String> {
+fn gitlab_client(
+    headers: HeaderMap,
+    proxy: &str,
+    auth: Option<[String; 2]>,
+) -> Result<Client, String> {
     let mut builder = Client::builder()
         .https_only(true)
         .default_headers(headers)
         .redirect(Policy::none())
         .timeout(Duration::from_secs(15));
     if !proxy.trim().is_empty() {
-        let error = "Проверьте тип, адрес и порт прокси. Логин и пароль не поддерживаются.";
+        let error = "Проверьте тип, адрес и порт прокси. Введите логин и пароль отдельно.";
         let url = Url::parse(proxy.trim()).map_err(|_| error)?;
         if !matches!(url.scheme(), "socks5h" | "socks5" | "http" | "https")
             || url.host_str().is_none()
@@ -54,7 +58,24 @@ fn gitlab_client(headers: HeaderMap, proxy: &str) -> Result<Client, String> {
         {
             return Err(error.into());
         }
-        builder = builder.proxy(reqwest::Proxy::https(url).map_err(|_| error)?);
+        let socks = url.scheme().starts_with("socks");
+        let mut transport = reqwest::Proxy::https(url).map_err(|_| error)?;
+        if let Some([login, password]) = auth {
+            if login.trim().is_empty()
+                || password.is_empty()
+                || login.chars().chain(password.chars()).any(char::is_control)
+                || (!socks && login.contains(':'))
+                || (socks && (login.len() > 255 || password.len() > 255))
+            {
+                return Err("Проверьте логин и пароль прокси.".into());
+            }
+            // reqwest передаёт пару через URL прокси и декодирует %XX при подключении.
+            transport =
+                transport.basic_auth(&login.replace('%', "%25"), &password.replace('%', "%25"));
+        }
+        builder = builder.proxy(transport);
+    } else if auth.is_some() {
+        return Err("Укажите адрес прокси.".into());
     }
     builder
         .build()
@@ -92,6 +113,19 @@ impl Source {
         preferred: Option<u64>,
         session_proxy: Option<&str>,
     ) -> Result<Self, String> {
+        Self::with_proxy_auth(host, token, preferred, session_proxy, None)
+    }
+
+    pub fn with_proxy_auth(
+        host: &str,
+        token: &str,
+        preferred: Option<u64>,
+        session_proxy: Option<&str>,
+        auth: Option<[String; 2]>,
+    ) -> Result<Self, String> {
+        if auth.is_some() && session_proxy.is_none() {
+            return Err("Укажите адрес прокси.".into());
+        }
         let api = api_url(host.trim())?;
         if token.is_empty() || !token.bytes().all(|b| b.is_ascii_graphic()) {
             return Err("Проверьте токен GitLab.".into());
@@ -109,7 +143,7 @@ impl Source {
                 Err(_) => return Err("Проверьте кодировку GITPULSE_PROXY.".into()),
             },
         };
-        let client = gitlab_client(headers, &proxy)?;
+        let client = gitlab_client(headers, &proxy, auth)?;
         Ok(Self {
             history: crate::cache::History::new(&api, token),
             client,
@@ -149,7 +183,7 @@ impl Source {
             .await
             .map_err(|error| match (self.session_proxy.is_some(), error.is_timeout()) {
                 (true, true) => "Истекло время ожидания ответа GitLab через прокси.",
-                (true, false) => "Не удалось подключиться к GitLab через прокси. Проверьте адрес, порт, доступность прокси и сертификат GitLab.",
+                (true, false) => "Не удалось подключиться через прокси. Проверьте адрес, порт, логин, пароль и сертификаты.",
                 (false, _) => "GitLab недоступен. Проверьте адрес и соединение.",
             })?;
         if matches!(r.status().as_u16(), 401 | 403) {
@@ -209,7 +243,7 @@ mod tests {
     use super::*;
     #[test]
     fn https_client_builds_without_manual_tls_setup() {
-        let client = gitlab_client(HeaderMap::new(), "").unwrap();
+        let client = gitlab_client(HeaderMap::new(), "", None).unwrap();
         client
             .get("https://example.org/api/v4/projects")
             .build()
@@ -225,9 +259,73 @@ mod tests {
             "http://user:private@example.invalid:8080",
             "http://localhost/?private",
         ] {
-            let error = gitlab_client(HeaderMap::new(), proxy).unwrap_err();
+            let error = gitlab_client(HeaderMap::new(), proxy, None).unwrap_err();
             assert!(error.contains("прокси") && !error.contains("private"));
         }
+    }
+
+    #[test]
+    fn proxy_credentials_are_sent_only_to_the_proxy() {
+        use tokio::{
+            io::{AsyncReadExt, AsyncWriteExt},
+            net::TcpListener,
+        };
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                for scheme in ["http", "socks5h"] {
+                    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+                    let proxy = format!("{scheme}://{}", listener.local_addr().unwrap());
+                    let password = "a%20@:/";
+                    let source = Source::with_proxy_auth(
+                        "https://gitlab.invalid",
+                        "test",
+                        None,
+                        Some(&proxy),
+                        Some(["demo".into(), password.into()]),
+                    )
+                    .unwrap();
+                    assert_eq!(source.session_proxy(), Some(proxy.as_str()));
+                    let handshake = async {
+                        let (mut socket, _) = listener.accept().await.unwrap();
+                        if scheme == "http" {
+                            let mut buf = Vec::new();
+                            while !buf.ends_with(b"\r\n\r\n") {
+                                buf.push(socket.read_u8().await.unwrap());
+                            }
+                            let request = String::from_utf8(buf).unwrap();
+                            assert!(request.starts_with("CONNECT gitlab.invalid:443 "));
+                            assert!(request.lines().any(|line| line.split_once(':').is_some_and(
+                                |(key, value)| key.eq_ignore_ascii_case("proxy-authorization")
+                                    && value.trim() == "Basic ZGVtbzphJTIwQDov"
+                            )));
+                            assert!(!request.to_ascii_lowercase().contains("private-token"));
+                        } else {
+                            assert_eq!(socket.read_u8().await.unwrap(), 5);
+                            let mut methods = vec![0; socket.read_u8().await.unwrap() as usize];
+                            socket.read_exact(&mut methods).await.unwrap();
+                            assert!(methods.contains(&2));
+                            socket.write_all(&[5, 2]).await.unwrap();
+                            assert_eq!(socket.read_u8().await.unwrap(), 1);
+                            for expected in ["demo", password] {
+                                let mut value = vec![0; socket.read_u8().await.unwrap() as usize];
+                                socket.read_exact(&mut value).await.unwrap();
+                                assert_eq!(value, expected.as_bytes());
+                            }
+                        }
+                    };
+                    let (_, result) = tokio::time::timeout(
+                        Duration::from_secs(5),
+                        futures::future::join(handshake, source.verify()),
+                    )
+                    .await
+                    .unwrap();
+                    let error = result.unwrap_err();
+                    assert!(!error.contains(password) && !error.contains("demo"));
+                }
+            });
     }
 
     #[test]

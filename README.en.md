@@ -48,7 +48,7 @@ GitPulse collects no telemetry, including anonymous statistics. The [privacy pol
 
 Profile and Team share a [daily UTC cache](wiki/en/operations.md#report-cache) in `.gitpulse-cache` beside the executable or at the project root for Cargo builds. Reports load missing days and always refresh today. Keep the cache private. It contains author names and emails.
 
-GitPulse runs locally. The server URL, proxy and team list are stored on your device. The form token stays in app memory or the browser tab session. Confirming disconnection clears the form connection, all teams entered for this server and the entire cache for this URL and token. You can [export settings to JSON](wiki/en/gitlab.md#transfer-settings) without your token first.
+GitPulse runs locally. The server URL, proxy type, address, port and team list are stored on your device. The GitLab token and optional proxy username and password stay in app memory or the browser tab session. Confirming disconnection clears the form connection, all teams entered for this server and the entire cache for this URL and token. You can [export settings to JSON](wiki/en/gitlab.md#transfer-settings) without your token or proxy credentials first.
 
 Keep the [web version](wiki/en/start.md#web-version) on loopback. Check who can see names and private project paths before sharing CSV files.
 

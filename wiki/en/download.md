@@ -8,7 +8,7 @@ GitPulse runs locally and collects no usage statistics. [Privacy policy](../../P
 
 Run the installer, choose a language and follow the wizard. Both files list Linkorio in their company metadata. Windows may show an unknown publisher warning because the installer is unsigned.
 
-SHA-256 `8D1BAB420DE88C0497B33897989736538A50EC2766297D1B9FBF81D1C1A82F18`
+SHA-256 `4830043D9D5D57234F9642CB3A09883DE44681C790FE3EFEB807C41FC3474385`
 
 ## macOS and Linux
 

@@ -57,8 +57,9 @@ async fn connect(
     host: String,
     token: String,
     proxy: Option<String>,
+    proxy_auth: Option<[String; 2]>,
 ) -> Result<(), String> {
-    let candidate = Source::with_proxy(&host, &token, None, proxy.as_deref())?;
+    let candidate = Source::with_proxy_auth(&host, &token, None, proxy.as_deref(), proxy_auth)?;
     candidate.verify().await?;
     source.activate(candidate);
     Ok(())

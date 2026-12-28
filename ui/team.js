@@ -111,15 +111,15 @@ function delta(n,old){
 let loadingLines=false;
 let monitoring=false,data,period,summary,scheduled,request=0,controller;
 const tables=[];
-function makeTable(id,headers,rows,highlight=false){
+function makeTable(id,headers,rows,{highlight=false,visible=headers.length}={}){
   const table=$(id);
   table.replaceChildren();
   const head=table.createTHead().insertRow();
-  headers.forEach(h=>head.append(el('th',h)));
+  headers.slice(0,visible).forEach(h=>head.append(el('th',h)));
   const body=table.createTBody();
   for(const row of rows){
     const tr=body.insertRow();
-    row.forEach((v,i)=>{
+    row.slice(0,visible).forEach((v,i)=>{
       const cell=el('td',v);
       if(i===0){
         const avatar=el('span',v.slice(0,1).toUpperCase(),'avatar tone'+(v.charCodeAt(0)%4));
@@ -195,8 +195,8 @@ function render(){
     return [r.login,r.totals[0],...(monitoring?[r.previous[0],delta(r.totals[0],r.previous[0])]:[]),
       ...(loadingLines&&r.totals[0]?['…','…']:unavailable?['—','—']:[added,deleted]),...(missingStats?[missing]:[]),
       ...(monitoring?[]:[r.main,r.peak]),r.active,...r.totals.slice(1)];
-  }));
-  makeTable('projects',[tr('Участник'),...projects.map(p=>p.name),tr('Всего')],rows.map(r=>[r.login,...r.byProject.map(([,n])=>n),r.totals[0]]),true);
+  }),{visible:monitoring?headers.length:headers.length-1});
+  makeTable('projects',[tr('Участник'),...projects.map(p=>p.name),tr('Всего')],rows.map(r=>[r.login,...r.byProject.map(([,n])=>n),r.totals[0]]),{highlight:true});
   tables.push([[tr('Период'),...titles],...[...summary.trend].map(([k,v])=>[k,...v])]);
   const missing=projects.reduce((n,p)=>n+p.unmatched,0);
   $('reviewAuthors').hidden=data.demo||!projects.some(p=>p.unmatchedAuthors?.length);

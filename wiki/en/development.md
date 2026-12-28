@@ -25,7 +25,7 @@ The web server accepts `GET` at `127.0.0.1:3000` or `3001`. Tauri uses `window._
 
 | Web route | Tauri command | Result |
 |---|---|---|
-| `/api/connect` | `connect({host, token, proxy})` | Optional session proxy URL. Verifies `/api/v4/user`. Web returns `{}`. Tauri changes source after success |
+| `/api/connect` | `connect({host, token, proxy, proxyAuth})` | Optional session proxy URL. Verifies `/api/v4/user`. Web returns `{}`. Tauri changes source after success |
 | `/api/projects` | `projects` | `demo` and `projects` with `id`, `name`, `group` |
 | `/api/dashboard?project=1` | `dashboard({project})` | Optional numeric ID. Returns `projectId`, `project`, `mrs`, `issues`, `pipes`, `demo` |
 | `/api/activity?from=2025-01-01&to=2025-01-31` | `activity({query})` | Optional `user`, `email`, `group` (path or `/` for personal projects), `project` (ID). Defaults to all projects. Returns `user`, `project` (scope), `projectCount`, `skipped`, `days`, `hasEmail`, `demo` |
@@ -45,7 +45,7 @@ Project `unmatchedAuthors` lists `{email, names, commits}` for addresses outside
 
 Form rosters use POST to the same route with `application/json` up to 1 MiB in `team.json` format. Tauri receives the object as `roster`. GET or an empty argument uses the file. With no roster or file, live mode returns `{"demo":false,"needsTeam":true}`. Keep request bodies out of logs.
 
-Only Tauri provides `connection_settings` (URLs and proxies without tokens, active first), `switch_connection({host})`, `disconnect({host})`, `save_settings({text})` for JSON and `save_csv({name, text})`. Browser `POST /api/disconnect` requires form headers and clears the cache for the given URL and token. On success the UI removes only this server from `gitpulse-connection` in `sessionStorage`. Browser export uses Blob. Form sessions send `X-GitLab-Host` and `X-GitLab-Token` together with optional `X-GitLab-Proxy` on API requests. Each request creates its own source. Without headers startup configuration or demo applies. Incomplete pairs, a proxy alone and duplicate headers are rejected. Keep headers out of debug logs.
+Only Tauri provides `connection_settings` (URLs and proxies without tokens, active first), `switch_connection({host})`, `disconnect({host})`, `save_settings({text})` for JSON and `save_csv({name, text})`. Browser `POST /api/disconnect` requires form headers and clears the cache for the given URL and token. On success the UI removes only this server from `gitpulse-connection` in `sessionStorage`. Browser export uses Blob. Form sessions send `X-GitLab-Host` and `X-GitLab-Token` together with optional `X-GitLab-Proxy` and `X-GitLab-Proxy-Auth` (`proxyAuth`, an ASCII-escaped JSON pair of username and password, only with an explicit proxy) on API requests. Each request creates its own source. Without headers startup configuration or demo applies. Incomplete pairs, a proxy alone and duplicate headers are rejected. Keep headers out of debug logs.
 
 Web application errors return 400 or 502 with `error`. Rejected HTTP requests can return plain text such as 403. Handle rejected promises in Tauri. Check `skipped` even on 200.
 

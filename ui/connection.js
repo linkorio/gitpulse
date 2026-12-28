@@ -11,7 +11,11 @@ const gitLabFetch=(()=>{
   dialog.innerHTML=`
     <form autocomplete="off">
       <div class="bar"><h2 id="connection-title">Подключение GitLab</h2>
-        <button type="button" class="cancel" aria-label="Закрыть">×</button></div>
+        <button type="button" class="cancel" aria-label="Закрыть">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M4 4L16 16M16 4L4 16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+        </button></div>
       <div class="credentials">
       <label class="server-list">Серверы GitLab
         <select class="servers"></select>
@@ -24,25 +28,33 @@ const gitLabFetch=(()=>{
         <input type="password" required autocomplete="off" maxlength="1024" spellcheck="false">
       </label>
       <div class="proxy">
-        <label class="setting"><input type="checkbox" name="useProxy" aria-controls="proxy-fields">Использовать прокси</label>
-        <fieldset id="proxy-fields" hidden disabled>
-          <label>Тип
-            <select name="protocol">
-              <option value="socks5h">SOCKS5</option>
-              <option value="http">HTTP</option>
-              <option value="https">HTTPS</option>
-            </select>
-          </label>
-          <label>Адрес прокси
-            <input name="proxyHost" type="text" value="127.0.0.1" required maxlength="255" spellcheck="false">
-          </label>
-          <label>Порт
-            <input name="port" type="number" value="1080" min="1" max="65535" required>
-          </label>
-          <label class="setting"><input type="checkbox" name="dns" checked>Разрешать DNS через прокси</label>
-        </fieldset>
+        <label class="setting">Использовать прокси<input type="checkbox" name="useProxy" aria-controls="proxy-fields"></label>
+        <div id="proxy-fields" inert>
+          <div class="proxy-content">
+            <fieldset disabled>
+              <label>Тип
+                <select name="protocol">
+                  <option value="socks5h">SOCKS5</option>
+                  <option value="http">HTTP</option>
+                  <option value="https">HTTPS</option>
+                </select>
+              </label>
+              <label>Адрес прокси
+                <input name="proxyHost" type="text" value="127.0.0.1" required maxlength="255" spellcheck="false">
+              </label>
+              <label>Порт
+                <input name="port" type="number" value="1080" min="1" max="65535" required>
+              </label>
+              <div class="proxy-auth">
+                <label>Логин прокси<input name="proxyUser" type="text" autocomplete="off" spellcheck="false" placeholder="Необязательно"></label>
+                <label>Пароль прокси<input name="proxyPassword" type="password" autocomplete="new-password" placeholder="Необязательно"></label>
+              </div>
+              <label class="setting">Разрешать DNS через прокси<input type="checkbox" name="dns" checked></label>
+            </fieldset>
+          </div>
+        </div>
       </div>
-      <small>Адрес и прокси сохраняются на этом устройстве. Токен действует только в текущем сеансе.</small>
+      <small>Адреса сохраняются на устройстве. Токен GitLab, логин и пароль прокси используются только в этом сеансе.</small>
       <button type="button" class="forget" hidden>Забыть адрес и прокси</button>
       <input type="file" accept=".json,application/json" hidden>
       <button type="button" class="restore">Импорт настроек</button>
@@ -57,7 +69,7 @@ const gitLabFetch=(()=>{
         <strong>Отключиться от GitLab?</strong>
         <bdi></bdi>
         <p>Будут удалены подключение, адрес, прокси, все команды из формы и кэш отчётов этого подключения. Остальные серверы, файл team.json и выгрузки сохранятся.</p>
-        <small>Можно сохранить адрес, прокси и все команды в JSON без токена. В файле могут быть личные данные.</small>
+        <small>Можно сохранить адрес, прокси и все команды в JSON без токена и данных для входа на прокси. В файле могут быть личные данные.</small>
         <div class="tools">
           <button type="button" class="back">Отмена</button>
           <button type="button" class="clear">Отключить и очистить</button>
@@ -69,13 +81,16 @@ const gitLabFetch=(()=>{
   document.body.append(dialog);
   const form=dialog.querySelector('form');
   const [address,secret]=form.querySelectorAll('input');
-  const {useProxy,protocol,proxyHost,port,dns}=form.elements;
+  const {useProxy,protocol,proxyHost,port,dns,proxyUser,proxyPassword}=form.elements;
+  function clearProxyAuth(){proxyUser.value=proxyPassword.value=''}
+  proxyHost.oninput=port.oninput=clearProxyAuth;
   const fields=form.querySelector('fieldset');
+  const panel=form.querySelector('#proxy-fields');
   function showProxy(){
-    fields.hidden=fields.disabled=!useProxy.checked;
+    panel.inert=fields.disabled=!useProxy.checked;
     dns.parentElement.hidden=protocol.value!=='socks5h';
   }
-  useProxy.onchange=protocol.onchange=showProxy;
+  useProxy.onchange=protocol.onchange=()=>{clearProxyAuth();showProxy()};
   const message=form.querySelector('[role=alert]');
   const disconnect=form.querySelector('.disconnect');
   const submit=form.querySelector('[type=submit]');
@@ -87,8 +102,10 @@ const gitLabFetch=(()=>{
   const back=form.querySelector('.back');
   const clear=form.querySelector('.clear');
   let active, imported, closing=false;
-  const headers=({host,token,proxy})=>({'X-GitLab-Host':host,'X-GitLab-Token':token,
-    ...(proxy?{'X-GitLab-Proxy':proxy}:{})});
+  const headers=({host,token,proxy,proxyAuth})=>({'X-GitLab-Host':host,'X-GitLab-Token':token,
+    ...(proxy?{'X-GitLab-Proxy':proxy}:{}),
+    ...(proxy&&proxyAuth?{'X-GitLab-Proxy-Auth':JSON.stringify(proxyAuth)
+      .replace(/[^\x20-\x7e]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))}:{})});
 
   const forget=form.querySelector('.forget');
   function validSettings(data){
@@ -133,6 +150,7 @@ const gitLabFetch=(()=>{
     selected=server;
     const current=!!active&&selected?.host===active.host;
     secret.value='';
+    clearProxyAuth();
     imported=null;
     preview.hidden=true;
     message.textContent='';
@@ -188,6 +206,7 @@ const gitLabFetch=(()=>{
     address.focus();
   };
   function fill({host,proxy}){
+    clearProxyAuth();
     useProxy.checked=!!proxy;
     if(proxy){
       const url=new URL(proxy);
@@ -218,6 +237,7 @@ const gitLabFetch=(()=>{
   form.querySelector('.cancel').onclick=()=>{if(!closing&&!submit.disabled)dialog.close()};
   dialog.onclose=()=>{
     secret.value='';
+    clearProxyAuth();
     back.onclick();
     showServer(active||readList(localStorage,defaultsKey)[0]);
   };
@@ -249,6 +269,7 @@ const gitLabFetch=(()=>{
     file.value='';
     if(!upload||(active&&selected===active)||submit.disabled)return;
     secret.value='';
+    clearProxyAuth();
     imported=null;
     preview.hidden=true;
     fill(selected||{});
@@ -256,7 +277,7 @@ const gitLabFetch=(()=>{
     try{
       if(upload.size>8*1024*1024)throw Error();
       const data=JSON.parse(await upload.text());
-      if(![1,2].includes(data.version)||!validSettings(data)||'token' in data)throw Error();
+      if(![1,2].includes(data.version)||!validSettings(data)||'token' in data||'proxyAuth' in data)throw Error();
       const host=new URL(data.host).href.replace(/\/+$/,'');
       if(sessions.some(s=>s.host===host))throw Error();
       if(data.version===2&&!Array.isArray(data.teams))throw Error();
@@ -329,6 +350,14 @@ const gitLabFetch=(()=>{
       return;
     }
     if(useProxy.checked){
+      const login=proxyUser.value.trim(),password=proxyPassword.value;
+      if(login||password){
+        if(!login||!password){
+          message.textContent=tr('Введите логин и пароль прокси или оставьте оба поля пустыми.');
+          return;
+        }
+        candidate.proxyAuth=[login,password];
+      }
       const host=proxyHost.value.trim();
       const type=protocol.value==='socks5h'&&!dns.checked?'socks5':protocol.value;
       try{
@@ -361,6 +390,7 @@ const gitLabFetch=(()=>{
       }
       sessionStorage.removeItem('gitpulse-roster');
       secret.value='';
+      clearProxyAuth();
       reload();
     }catch(error){
       message.textContent=typeof error==='string'?i18n.error(error):tr('Не удалось подключиться. Проверьте соединение и настройки браузера.');
