@@ -1,10 +1,8 @@
 # GitPulse
 
-The [Windows wizard](wiki/en/install.md#windows-setup-wizard) lets you review the MIT license, select a folder, create a desktop shortcut and launch GitPulse after installation.
-
 Track your team’s GitLab activity. Compare two weeks, see which projects each member contributed to or explore a year of commits in the activity calendar. Try the demo offline without a token.
 
-**[Download GitPulse for Windows, macOS or Linux](wiki/en/download.md)** · [Run from source](wiki/en/start.md#from-source) · [Help](wiki/en/home.md)
+**[Download for Windows x64](https://raw.githubusercontent.com/linkorio/gitpulse/main/downloads/GitPulse-Windows-x64-setup.exe)** · [Installation and other platforms](wiki/en/download.md) · [Run from source](wiki/en/start.md#from-source) · [Help](wiki/en/home.md)
 
 ![Year in review with demo data by month and project](wiki/images/annual.png)
 

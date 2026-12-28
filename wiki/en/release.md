@@ -24,7 +24,11 @@ Windows tests and a standalone EXE build have been checked for this project. The
 
 The workflow saves artifacts without publishing. Publisher signing and Apple notarization are unconfigured. Check signatures and platform requirements before public release. Record the version, source revision, test results and checksums of final files. Use `Get-FileHash -Algorithm SHA256` in PowerShell, `shasum -a 256` on macOS or `sha256sum` on Linux.
 
-## Add installers to the download page
+## Update the Windows download
+
+[Build the installer locally](install.md) and test it. Copy `desktop/target/GitPulse-Setup-x64.exe` to `downloads/GitPulse-Windows-x64-setup.exe`. Update the version and SHA-256 on both download pages in the same commit. The direct link follows `main`.
+
+## Optional publication through GitHub Releases
 
 The [download page](download.md) works in the repository using GitHub Releases. No GitHub Pages site or binaries in Git are required.
 
