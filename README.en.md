@@ -36,11 +36,19 @@ The member table and CSV show line counts by author. In the 2025 demo, **alex** 
 
 Cards and buttons highlight in place on hover. Switching sections preserves reports, filters and scroll position. Click **Refresh** or **Show** in Profile to update data.
 
+## Multiple servers and teams
+
+In **Settings → GitLab connection**, choose **+ Connect another GitLab**. Switch between connected servers without re-entering tokens during the session. Each report uses one server at a time.
+
+In **Team**, open **Team members**, name and save the first roster, then choose **+ New team** to add another. Switch teams in the report filters. [Managing servers and teams](wiki/en/gitlab.md#multiple-servers-and-teams).
+
 ## Local data
+
+GitPulse collects no telemetry, including anonymous statistics. The [privacy policy](PRIVACY.en.md) explains what your GitLab server receives and how to delete local data.
 
 Profile and Team share a [daily UTC cache](wiki/en/operations.md#report-cache) in `.gitpulse-cache` beside the executable or at the project root for Cargo builds. Reports load missing days and always refresh today. Keep the cache private. It contains author names and emails.
 
-GitPulse runs locally. The server URL, proxy and team list are stored on your device. The form token stays in app memory or the browser tab session. Choose **GitLab → Disconnect** to end the session.
+GitPulse runs locally. The server URL, proxy and team list are stored on your device. The form token stays in app memory or the browser tab session. Confirming disconnection clears the form connection, all teams entered for this server and the entire cache for this URL and token. You can [export settings to JSON](wiki/en/gitlab.md#transfer-settings) without your token first.
 
 Keep the [web version](wiki/en/start.md#web-version) on loopback. Check who can see names and private project paths before sharing CSV files.
 

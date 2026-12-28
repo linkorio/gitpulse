@@ -12,6 +12,7 @@ Guides for Windows, macOS, Linux and the local web version. Examples and screens
 | [GitLab and team](gitlab.md) | Server, default project and team.json |
 | [Troubleshooting](troubleshooting.md) | Missing projects, commits and CSV files |
 | [Operations](operations.md) | Token rotation, local settings, updates and removal |
+| [Privacy policy](../../PRIVACY.en.md) | What GitLab receives, what stays on your computer and how to delete it |
 
 ## Tasks
 

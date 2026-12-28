@@ -14,9 +14,9 @@
 | Browser form connection | `gitpulse-connection` in tab `sessionStorage`, including the token. Browsers can restore tabs. Click **Disconnect** before closing |
 | Startup connection | Process environment. Restart to change |
 | Form URL and proxy | `gitpulse-connection-defaults` in `localStorage` without a token. **Forget URL and proxy** removes it |
-| Form roster | `gitpulse-roster:<GitLab URL>` in `localStorage`. **Reset team** removes the list for this URL |
+| Form roster | `gitpulse-roster:<GitLab URL>` in `localStorage`. **Reset team** removes only the selected team for this URL |
 | Team file | Tauri [settings directory](install.md#team-settings), then working directory if missing. The web server checks only the working directory |
-| Language, theme and project | App or site `localStorage` keys `gitpulse-language`, `gitpulse-theme`, `gitpulse-layout`, `gitpulse-project-true` and `gitpulse-project-false`. Without a new layout, GitPulse reads the active dashboard from `gitpulse-v1`. The old key remains for rollback. Connections share the last GitLab project |
+| Language, theme and project | App or site `localStorage` keys `gitpulse-language`, `gitpulse-theme`, `gitpulse-layout`, `gitpulse-project-true` and `gitpulse-project:<GitLab URL>`. Without a new layout, GitPulse reads the active dashboard from `gitpulse-v1`. The old key remains for rollback. Each server has its own last project |
 | Reports | Recalculated on request from cached and fresh history. Saved CSV files remain on disk |
 
 There is no server database or migration step. Keep the web port off the network. With environment credentials, local processes with port access can read results as the token owner. Avoid running this as a shared service.
@@ -27,7 +27,7 @@ Profile and Team share project history. Cargo builds use `.gitpulse-cache` at th
 
 After loading February 2024, a full-year request fetches January and March through December. All 366 days including February 29 count. Today in UTC refreshes every time. Yesterday is reused for one hour and older days for seven days from loading. Late pushes and rewritten history may appear with a delay. GitPulse rechecks the MR list on every request. Demo mode requires no cache.
 
-The unencrypted cache includes author names, emails, dates, SHAs, MR numbers and line stats. Different GitLab URLs and tokens use separate directories. The token itself is never written. Disconnecting leaves the cache intact. To force a historical reload or remove data before handing over a computer, close both versions and delete the cache directory. In the fallback directory, delete only the `v1-…` cache subdirectories.
+The unencrypted cache includes author names, emails, dates, SHAs, MR numbers and line stats. Different GitLab URLs and tokens use separate directories. The token itself is never written. Confirming disconnection removes history and stats for the current URL and token from both cache locations. Other sessions may fetch data again. To force a historical reload or remove data before handing over a computer, close both versions and delete the cache directory. In the fallback directory, delete only the `v1-…` cache subdirectories.
 
 ## Maintenance
 
@@ -38,7 +38,7 @@ The unencrypted cache includes author names, emails, dates, SHAs, MR numbers and
 
 ## Removal
 
-Disconnect GitLab and close the app. On Windows choose **GitPulse → Uninstall** in Installed apps. On macOS move GitPulse from Applications to Trash. On Linux use the same package manager you used to install it.
+Disconnect all GitLab servers and close the app. On Windows choose **GitPulse → Uninstall** in Installed apps. On macOS move GitPulse from Applications to Trash. On Linux use the same package manager you used to install it.
 
 Check for copies of `team.json`, exports, caches, app settings and site data for each address and port. Clearing site data removes local rosters, URLs, proxies and layouts. Remove unused environment variables where you defined them.
 

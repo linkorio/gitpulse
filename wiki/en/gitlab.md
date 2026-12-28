@@ -10,7 +10,7 @@ Click **Connect to GitLab** in any section. Enter a trusted URL such as `https:/
 
 After a successful connection the URL and proxy settings are saved in `localStorage`. Check the prefilled URL before entering a token. Saved settings alone do not connect. Tauri, browser profiles, addresses and ports have separate storage. The `--desktop` window uses a browser profile.
 
-The token stays in Tauri process memory or the tab’s `sessionStorage`. The browser sends it to the local app in API request headers. There is no server database. Browsers can restore sessions with tabs. On shared machines reset the team, click **GitLab → Forget URL and proxy**, then **Disconnect**. Removing settings alone leaves the session active. Also remove the [report cache](operations.md#report-cache).
+The token stays in Tauri process memory or the tab’s `sessionStorage`. The browser sends it to the local app in API request headers. There is no server database. Browsers can restore sessions with tabs. On shared devices disconnect each server in every tab before leaving.
 
 You can supply environment variables at startup. Form settings take precedence and ignore the project ID from the environment.
 
@@ -21,6 +21,13 @@ You can supply environment variables at startup. Form settings take precedence a
 | `GITLAB_PROJECT_ID` | Optional numeric default project ID for the overview |
 
 If the default is missing or unavailable, the overview picks the first full project path alphabetically. Previous selections and direct links take precedence. [Profile](profile.md) starts with all projects and has separate filters.
+
+### Multiple servers and teams
+
+1. In **Settings → GitLab connection** choose **+ Connect another GitLab**. Enter a URL, token and optional proxy. Each URL including its subpath has one connection. Signing in again for the same URL replaces the token.
+2. Select a connected server under **GitLab servers**. The window reloads and shows the active server in the header. Other servers stay connected. A saved URL without a session requires a token.
+3. In **Team**, open **Settings → Team members**. Name and save your first team. Reopen the form and choose **+ New team** for the next one. Switch teams in report filters. Edit the name and apply to rename a team. Existing single rosters appear as **Default**.
+4. **Reset team** removes only the selected team. If none remain, the shared `team.json` file applies when present. Use form rosters to keep separate lists for each server.
 
 ### Proxy and SSH tunnel
 
@@ -68,7 +75,7 @@ Other options are `socks5://` with local DNS, `http://` and `https://`. Provide 
 2. Click **Add member** for each additional person. Click × to remove a row.
 3. Click **Apply** to update both reports.
 
-The form saves usernames and emails in `localStorage` for the current GitLab URL including its subpath. Accounts on the same server in one profile share a roster. On reconnect, even through environment variables, the form takes precedence over the file. Disconnecting preserves the list. Choose **Team members → Reset team** to restore the file. The form neither imports file addresses nor edits the file.
+The form saves usernames and emails in `localStorage` for the current GitLab URL including its subpath. Accounts on the same server in one profile share a set of teams. On reconnect, even through environment variables, the form takes precedence over the file. Confirming disconnection clears all teams for this URL. Choose **Team members → Reset team** to restore the file. The form neither imports file addresses nor edits the file.
 
 Use [Authors outside the team](team.md#authors-outside-the-team) to find additional addresses in a loaded report. For a file roster, additional addresses are stored separately and applied on each read. To replace the file roster with a local list, clear **Add to the team in team.json** and fill out the form.
 
@@ -125,12 +132,18 @@ Open **Project → Refresh list**. Find a known repository and check its open MR
 
 ## 4. Return to demo data
 
-For a form connection choose **GitLab → Disconnect** to restore startup settings. If using environment variables, close the app, clear them and restart.
+Choose **GitLab → Disconnect**, check the URL and select **Disconnect and clear**. This clears the session token, saved URL and proxy for the connection, last project and all teams for this server and all cached reports for this URL and token. **Cancel** keeps your data. GitPulse returns to the previous connected server. Startup settings resume after the last disconnection. If using environment variables, close the app, clear them and restart.
 
 ```powershell
 Remove-Item Env:GITLAB_URL, Env:GITLAB_PROJECT_ID, Env:GITLAB_TOKEN -ErrorAction SilentlyContinue
 cargo run --locked --manifest-path desktop/Cargo.toml
 ```
+
+## Transfer settings
+
+1. Choose **GitLab → Export settings** before disconnecting or in the confirmation dialog. Save a separate JSON file for each server. It includes the URL, form proxy and all teams with usernames and emails entered in the form. It excludes the token, reports and contents of `team.json`. File-based teams export only extra aliases.
+2. Check that the file was saved, then confirm disconnection. Closing the app or connecting directly to another server skips cleanup.
+3. For a new server, choose **Import settings**. Open your JSON, verify the URL and proxy, enter a token and choose **Connect**. All teams for this server are replaced only after successful verification. An empty roster restores the use of `team.json` if available.
 
 ## Data handling
 
