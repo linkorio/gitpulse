@@ -69,6 +69,14 @@ async fn projects(source: tauri::State<'_, Connection>) -> Result<serde_json::Va
 }
 
 #[tauri::command]
+async fn lines(
+    source: tauri::State<'_, Connection>,
+    query: String,
+) -> Result<serde_json::Value, String> {
+    gitpulse::lines(&source.current(), &query).await
+}
+
+#[tauri::command]
 async fn activity(
     source: tauri::State<'_, Connection>,
     query: String,
@@ -132,6 +140,7 @@ fn main() {
             team_host,
             dashboard,
             activity,
+            lines,
             team,
             projects,
             save_csv

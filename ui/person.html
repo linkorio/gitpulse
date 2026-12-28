@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/style.css">
 <script src='/theme.js'></script>
 <script defer src='/connection.js'></script>
+<script defer src="/lines.js"></script>
 <script defer src="/groups.js"></script>
 <script defer src="/team.js"></script>
 <script defer src="/activity.js"></script>
@@ -43,6 +44,7 @@
 <p id="error" role="alert" hidden></p>
 <section id="results" hidden>
 <div id="grid"></div>
+<p id="lineTotals"></p>
 <article class="calendar">
 <div class="bar"><div><h2>Календарь активности</h2><small id="summary"></small></div>
 <select id="kind" aria-label="Действия в календаре"><option value="-1">Все действия</option><option value="0">Коммиты</option><option value="1">Создание MR</option><option value="2">Слияния</option><option value="3">Закрытия</option></select></div>
@@ -50,7 +52,7 @@
 <div class="scale">Меньше <i></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i> Больше</div>
 <div id="day" aria-live="polite"></div>
 </article>
-<article class="months"><h2>По месяцам</h2><div class="scroll"><table><thead><tr><th>Месяц</th><th>Коммиты</th><th>Создал MR</th><th>Слил MR</th><th>Закрыл без слияния</th></tr></thead><tbody id="rows"></tbody></table></div></article>
+<article class="months"><h2>По месяцам</h2><div class="scroll"><table><thead><tr><th>Месяц</th><th>Коммиты</th><th>Создал MR</th><th>Слил MR</th><th>Закрыл без слияния</th><th>Добавлено строк</th><th>Удалено строк</th></tr></thead><tbody id="rows"></tbody></table></div></article>
 </section>
 <footer>Даты в UTC · Слияния учитываются отдельно от одобрений. Закрытие MR не указывает причину отказа.</footer>
 </main></body></html>

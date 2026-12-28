@@ -9,7 +9,7 @@ const monthLabel=new Intl.DateTimeFormat('ru-RU',{month:'short',timeZone:'UTC'})
 const monthYear=new Intl.DateTimeFormat('ru-RU',{month:'long',year:'numeric',timeZone:'UTC'});
 const sum=arr=>arr.reduce((a,b)=>a+b,0);
 const empty=()=>[0,0,0,0];
-let response, start, end;
+let response, start, end, chosenDay, lineProgress;
 function preset(){
   const period=$('period').value;
   if(period==='manual')return;
@@ -32,6 +32,15 @@ function cell(tag,text,css=''){
 function value(counts,i){
   return i===0 && !response.hasEmail?'—':counts[i];
 }
+function lineValues([added,deleted,missing],commits){
+  if(lineProgress&&commits)return ['…','…'];
+  if(!response.hasEmail||missing&&missing===commits)return ['—','—'];
+  return [added,deleted].map(n=>n.toLocaleString('ru-RU')+(missing?'*':''));
+}
+function lineText(lines,commits){
+  const [added,deleted]=lineValues(lines,commits);
+  return 'Добавлено строк: '+added+' · Удалено строк: '+deleted;
+}
 function detailsFor(date,counts){
   return dayLabel.format(date)+' · '+labels.map((label,i)=>label+': '+value(counts,i)).join(' · ');
 }
@@ -43,12 +52,17 @@ function paint(){
   for(const label of ['','Пн','','Ср','','Пт','','Вс'])axis.append(cell('span',label));
   weeks.append(axis);
   let column, total=0, active=0, selected,initial;
-  const months=new Map(), totals=empty();
+  const months=new Map(), totals=empty(),monthLines=new Map(),lines=[0,0,0];
   for(let t=start;t<=end;t+=dayMs){
     const d=new Date(t),key=iso(d),weekday=(d.getUTCDay()+6)%7;
     const counts=response.days[key]||empty();
     const month=key.slice(0,7);
-    if(!months.has(month))months.set(month,empty());
+    if(!months.has(month)){
+      months.set(month,empty());
+      monthLines.set(month,[0,0,0]);
+    }
+    const daily=response.lines?.[key]||[0,0,counts[0]];
+    daily.forEach((v,i)=>{lines[i]+=v;monthLines.get(month)[i]+=v});
     counts.forEach((v,i)=>{totals[i]+=v;months.get(month)[i]+=v});
     if(t===start||weekday===0){
       column=cell('div','','week');
@@ -63,7 +77,7 @@ function paint(){
     total+=n;
     if(n)active++;
     const button=cell('button','','square l'+(n===0?0:n<3?1:n<6?2:n<10?3:4));
-    button.title=detailsFor(d,counts);
+    button.title=detailsFor(d,counts)+' · '+lineText(daily,counts[0]);
     button.setAttribute('aria-label',button.title);
     button.setAttribute('aria-pressed','false');
     button.onclick=()=>{
@@ -71,6 +85,7 @@ function paint(){
         selected.classList.remove('chosen');
         selected.setAttribute('aria-pressed','false');
       }
+      chosenDay=key;
       selected=button;
       selected.classList.add('chosen');
       selected.setAttribute('aria-pressed','true');
@@ -81,12 +96,15 @@ function paint(){
         stat.append(cell('b',value(counts,i)));
         detail.append(stat);
       });
+      detail.append(cell('span',lineText(daily,counts[0])));
     };
     column.append(button);
-    if(n||!initial)initial=button;
+    if(key===chosenDay||(!chosenDay&&n)||!initial)initial=button;
   }
   initial?.onclick();
   $('summary').textContent='Действий: '+total+' · Активных дней: '+active+' · Выберите день для подробностей';
+  $('lineTotals').textContent=lineProgress||lineText(lines,totals[0])+
+    (lines[2]?' · * Частичные данные. Коммитов без статистики строк: '+lines[2]:'');
   $('grid').replaceChildren();
   labels.forEach((label,i)=>{
     const card=cell('article','');
@@ -99,6 +117,7 @@ function paint(){
     const tr=cell('tr','');
     tr.append(cell('td',monthYear.format(new Date(month+'-01'))));
     counts.forEach((_,i)=>tr.append(cell('td',value(counts,i))));
+    for(const n of lineValues(monthLines.get(month),counts[0]))tr.append(cell('td',n));
     $('rows').append(tr);
   }
 }
@@ -125,7 +144,7 @@ async function load(e){
   controller=new AbortController();
   const {signal}=controller;
   const from=$('from').value,to=$('to').value;
-  const params=new URLSearchParams({from,to,user:$('login').value.trim(),email:$('email').value.trim()});
+  const params=new URLSearchParams({from,to,lines:'lazy',user:$('login').value.trim(),email:$('email').value.trim()});
   $('results').hidden=true;
   $('error').hidden=true;
   $('status').textContent='Собираем активность…';
@@ -145,6 +164,8 @@ async function load(e){
     const result=await profileRequest('activity',params.toString(),signal);
     if(id!==request)return;
     response=result;
+    chosenDay=null;
+    lineProgress=result.lineJobs?.length?'Загружаем строки…':'';
     start=Date.parse(from);end=Date.parse(to);
     $('connection').textContent=response.demo?'Демо · Подключить GitLab':'GitLab';
     $('project').textContent=response.project+(params.has('project')?'':' · '+response.projectCount);
@@ -163,6 +184,16 @@ async function load(e){
     $('error').hidden=!warnings.length;
     paint();
     $('results').hidden=false;
+    if(lineProgress){
+      $('apply').disabled=false;
+      await loadLines([result],{from,to},signal,(done,total)=>{
+        lineProgress='Загружаем строки '+done+' из '+total;
+        $('lineTotals').textContent=lineProgress;
+      });
+      if(id!==request)return;
+      lineProgress='';
+      paint();
+    }
   }catch(err){
     if(id!==request)return;
     $('status').textContent='Не удалось загрузить статистику';

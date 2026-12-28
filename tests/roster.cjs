@@ -2,32 +2,40 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
-const script=new vm.Script(fs.readFileSync('ui/team.js','utf8'));
+const script=new vm.Script(['lines','team'].map(name=>fs.readFileSync('ui/'+name+'.js','utf8')).join('\n'));
 
 async function check(desktop){
+  let csv,release;
+  const delayed=new Promise(resolve=>{release=resolve});
   let host='https://gitlab.invalid/group';
   const nodes={},storage=new Map(),calls=[];
   const noop=()=>{};
-  const node=()=>({value:'',add:noop,setAttribute:noop,close:noop,checkValidity:()=>true,
+  const node=()=>({click:noop,remove:noop,value:'',add:noop,setAttribute:noop,close:noop,checkValidity:()=>true,
     children:[],append(...items){this.children.push(...items)},prepend:noop,
     replaceChildren(){this.children=[]},showModal:noop,focus:noop,querySelector:node,classList:{add:noop,remove:noop},
-    createTHead:node,createTBody:node,insertRow:node});
+    createTHead:node,createTBody(){return this.body=node()},insertRow(){return this.row=node()}});
   const element=id=>nodes[id]??=node();
   element('year').value='2025';
   element('windowSize').value='7';
   const report={demo:false,needsTeam:true};
   const context=vm.createContext({
-    document:{getElementById:element,createElement:node,createElementNS:node},URLSearchParams,AbortController,Blob,clearTimeout,setTimeout,
+    URL:{createObjectURL(blob){csv=blob.text();return 'blob:test'}},
+    document:{body:node(),getElementById:element,createElement:node,createElementNS:node},URLSearchParams,AbortController,Blob,clearTimeout,setTimeout:(fn,ms)=>ms===30000?undefined:setTimeout(fn,ms),
     glassUI:{decorate:noop,gradient:noop},projectGroups:{configure:noop,populate:noop,contains:()=>true},
     Option:class {},sessionStorage:{getItem:()=>null,removeItem:noop},localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
     window:desktop?{__TAURI__:{core:{invoke:async(name,args)=>{
+      if(name==='save_csv'){csv=args.text;return 'demo.csv'}
       if(name==='team_host')return host;
+      if(name==='lines')return delayed;
       assert.equal(name,'team');
+      assert.match(args.query,/lines=lazy/);
       calls.push(args.roster);
       return report;
     }}}}:{},
     gitLabFetch:async(path,options)=>{
       if(path==='/api/team-host')return {ok:true,json:async()=>host};
+      if(path.startsWith('/api/lines?'))return {ok:true,json:()=>delayed};
+      assert.match(path,/lines=lazy/);
       assert.ok(path.startsWith('/api/team?')&&!path.includes('@'));
       if(options.body)assert.equal(options.method,'POST');
       calls.push(options.body?JSON.parse(options.body):null);
@@ -80,13 +88,27 @@ async function check(desktop){
   }}};
   const author={email:'extra@example.org',names:['Ada','<img>'],commits:3};
   Object.assign(report,{needsTeam:false,members:['alex'],projects:[
-    {name:'org/api',id:1,days:{},mrOnly:11,incompleteMrs:2,unmatched:3,unmatchedAuthors:[author]},
-    {name:'org/app',id:2,days:{},mrOnly:7,incompleteMrs:0,unmatched:1,unmatchedAuthors:[{...author,commits:1}]}
+    {name:'org/api',id:1,days:{alex:{'2025-01-01':[2,0,0,0]}},lineJobs:[[1,1,'abc','2025-01-01','alex']],lines:{alex:{'2025-01-01':[0,0,2]}},mrOnly:11,incompleteMrs:2,unmatched:3,unmatchedAuthors:[author]},
+    {name:'org/app',id:2,days:{alex:{'2025-01-01':[1,0,0,0]}},lines:{alex:{'2025-01-01':[6,2,0]}},mrOnly:7,incompleteMrs:0,unmatched:1,unmatchedAuthors:[{...author,commits:1}]}
   ]});
-  await nodes.refresh.onclick();
+  const loading=nodes.refresh.onclick();
+  await tick();
+  assert.equal(nodes.report.hidden,false);
+  assert.equal(nodes.refresh.disabled,false);
+  assert.equal(nodes.export.disabled,true);
+  assert.equal(nodes.people.body.row.children[2].textContent,'…');
+  release({abc:[19,8]});
+  await loading;
+  assert.equal(nodes.export.disabled,false);
   assert.equal(nodes.report.hidden,false,nodes.error.textContent);
   assert.match(nodes.coverage.textContent,/только из MR: 18/);
   assert.match(nodes.error.textContent,/2 MR/);
+  const values=()=>nodes.people.body.row.children.map(cell=>cell.textContent);
+  assert.deepEqual(values().slice(0,5),['alex',3,25,10,1]);
+  assert.match(nodes.error.textContent,/без статистики строк: 1/);
+  await nodes.export.onclick();
+  assert.match(await csv,/"Добавлено строк";"Удалено строк";"Коммитов без статистики строк"/);
+  assert.match(await csv,/"alex";"3";"25";"10";"1"/);
   const choose=()=>{
     const select=nodes.authorList.children[0].children[1];
     select.value='0';
@@ -103,6 +125,7 @@ async function check(desktop){
   nodes.scope.value='2';
   nodes.scope.onchange();
   assert.equal(nodes.error.hidden,true);
+  assert.deepEqual(values().slice(0,4),['alex',1,6,2]);
   assert.match(nodes.coverage.textContent,/только из MR: 7/);
   nodes.reviewAuthors.onclick();
   assert.equal(nodes.authorList.children[0].children[0].children[2].textContent,'Коммитов: 1');
@@ -118,5 +141,11 @@ async function check(desktop){
   submit();
   await tick();
   assert.equal(calls.at(-1).members.alex.join(','),'a@example.org,extra@example.org');
+  nodes.monitor.onclick();
+  await tick();
+  nodes.end.value='2025-01-08';
+  nodes.end.onchange();
+  await tick();
+  assert.deepEqual(values().slice(0,6),['alex',0,1,'-1 (-100%)',0,0]);
 }
 Promise.all([check(false),check(true)]).then(()=>console.log('OK: web, Tauri'));

@@ -1,6 +1,6 @@
 use crate::{
     Source,
-    activity::{Filter, Origin, scan, utc_day},
+    activity::{Filter, Lines, Origin, scan, utc_day},
     projects::Project,
 };
 use futures::{StreamExt, stream};
@@ -68,6 +68,7 @@ impl Roster {
 #[derive(Default)]
 struct Series {
     days: BTreeMap<String, BTreeMap<String, [u32; 4]>>,
+    lines: BTreeMap<String, Lines>,
     unmatched: u32,
     authors: BTreeMap<String, (BTreeSet<String>, u32)>,
     mr_only: u32,
@@ -99,6 +100,10 @@ impl Series {
             if range.contains(&day) {
                 if let Some(user) = team.emails.get(&email) {
                     self.add(user, day, 0, 1);
+                    self.lines
+                        .entry(user.clone())
+                        .or_default()
+                        .record(day, v, origin);
                     if origin == Origin::Original {
                         self.mr_only += 1;
                     }
@@ -150,6 +155,11 @@ impl Series {
     fn report(self, project: &Project) -> Value {
         let mut result = project.summary();
         result["days"] = json!(self.days);
+        result["lines"] = self
+            .lines
+            .into_iter()
+            .map(|(user, lines)| (user, json!(lines.days)))
+            .collect();
         result["unmatched"] = json!(self.unmatched);
         result["unmatchedAuthors"] = Value::Array(self.authors.into_iter()
             .map(|(email, (names, commits))| json!({"email":email,"names":names,"commits":commits}))
@@ -175,7 +185,19 @@ async fn project(
         |item, origin| series.ingest(f, roster, item, origin),
     )
     .await?;
-    Ok(series.report(info))
+    let mut jobs = Vec::new();
+    for (user, lines) in &mut series.lines {
+        if f.defer_lines {
+            lines.defer(info.id, Some(user), &mut jobs);
+            continue;
+        }
+        lines
+            .resolve(|path| client.fetch(format!("{base}/{path}")))
+            .await;
+    }
+    let mut result = series.report(info);
+    result["lineJobs"] = Value::Array(jobs);
+    Ok(result)
 }
 
 pub(crate) const DEMO_PROJECTS: [&str; 4] = [
@@ -210,7 +232,13 @@ fn demo(f: &Filter) -> Value {
                         16
                     };
                     if n % 100 < chance {
-                        series.add(user, date, 0, 1 + (n >> 7) % if peak { 9 } else { 5 });
+                        let commits = 1 + (n >> 7) % if peak { 9 } else { 5 };
+                        series.add(user, date, 0, commits);
+                        series
+                            .lines
+                            .entry((*user).into())
+                            .or_default()
+                            .demo(date, n, commits);
                         for k in 1..4 {
                             if (n >> (10 + k * 4)) % 100 < [0, 36, 26, 4][k] {
                                 series.add(user, date, k, 1)
@@ -351,15 +379,18 @@ mod tests {
         let f = Filter::parse("from=2024-01-01&to=2024-12-31").unwrap();
         let mut series = Series::default();
         let stamp = "2024-01-02T00:00:00Z";
-        let shared = json!({"id":"shared","author_email":"a@b","committed_date":stamp});
+        let shared = json!({"id":"shared","author_email":"a@b","committed_date":stamp,"stats":{"additions":13,"deletions":2}});
         let fetch = |path: String| {
             std::future::ready(Ok(if path.starts_with("repository/commits?") {
-                json!([shared])
+                {
+                    assert!(path.contains("with_stats=true"));
+                    json!([shared])
+                }
             } else if path.starts_with("merge_requests?") {
                 json!([{"id":50,"iid":3,"author":{"username":"sam"},"created_at":stamp}])
             } else {
                 assert_eq!(path, "merge_requests/3/commits?per_page=100&page=1");
-                json!([shared,{"id":"old","author_email":"alias@b","committed_date":"2024-01-01T01:00:00Z"},
+                json!([shared,{"id":"a".repeat(40),"author_email":"alias@b","committed_date":"2024-01-01T01:00:00Z"},
                 {"id":"external","author_email":"bot@b","committed_date":stamp}])
             }))
         };
@@ -368,6 +399,17 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(missing, 0);
+        let lines = series.lines.get_mut("ada").unwrap();
+        futures::executor::block_on(lines.resolve(|path| {
+            assert_eq!(
+                path,
+                format!("repository/commits/{}?stats=true", "a".repeat(40))
+            );
+            std::future::ready(Ok(json!({"stats":{"additions":4,"deletions":7}})))
+        }));
+        assert_eq!(lines.days["2024-01-01"], [4, 7, 0]);
+        assert_eq!(lines.days["2024-01-02"], [13, 2, 0]);
+        assert_eq!(series.lines.len(), 1);
         assert_eq!(series.days["ada"]["2024-01-01"], [1, 0, 0, 0]);
         assert_eq!(series.days["ada"]["2024-01-02"], [1, 0, 0, 0]);
         assert_eq!(series.days["sam"]["2024-01-02"], [0, 1, 0, 0]);

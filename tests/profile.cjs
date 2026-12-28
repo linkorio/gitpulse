@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
-const scripts=['groups','activity'].map(name=>new vm.Script(fs.readFileSync('ui/'+name+'.js','utf8')));
+const scripts=['lines','groups','activity'].map(name=>new vm.Script(fs.readFileSync('ui/'+name+'.js','utf8')));
 const projects=[{id:1,name:'org/tools/api',group:'org/tools'},{id:2,name:'org/web',group:'org'}];
 const noop=()=>{};
 function element(){
@@ -14,12 +14,17 @@ async function check(desktop){
   const nodes={},node=id=>nodes[id]??=element();
   node('period').value='30';
   const queries=[];
+  let release;
+  const delayed=new Promise(resolve=>{release=resolve});
   function answer(method,query){
     if(method==='projects')return {projects};
+    if(method==='lines')return delayed;
     assert.equal(method,'activity');
     const params=new URLSearchParams(query);
+    assert.equal(params.get('lines'),'lazy');
     queries.push(params);
-    return {days:{},user:'alex',project:'test',projectCount:2,hasEmail:true,skipped:['test/skipped'],mrOnly:17,incompleteMrs:2};
+    const day=params.get('to');
+    return {lineJobs:[[1,1,"abc",day,null]],days:{[day]:[2,0,0,0]},lines:{[day]:[0,0,2]},user:'alex',project:'test',projectCount:2,hasEmail:true,skipped:['test/skipped'],mrOnly:17,incompleteMrs:2};
   }
   const context=vm.createContext({
     document:{getElementById:node,createElement:element},
@@ -39,6 +44,14 @@ async function check(desktop){
   assert.match(nodes.error.textContent,/test\/skipped/);
   assert.match(nodes.error.textContent,/2 MR/);
   assert.match(nodes.status.textContent,/только из MR: 17/);
+  assert.match(nodes.lineTotals.textContent,/Загружаем строки/);
+  assert.equal(nodes.apply.disabled,false);
+  release({abc:[31,7]});
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.match(nodes.lineTotals.textContent,/Добавлено строк: 31\* · Удалено строк: 7\*/);
+  assert.match(nodes.summary.textContent,/Действий: 2 · Активных дней: 1/);
+  assert.match(nodes.day.children.at(-1).textContent,/Удалено строк: 7/);
+  assert.equal(nodes.rows.children[0].children.at(-1).textContent,'7*');
   nodes.profileProject.value='2';
   nodes.profileGroup.value='org/tools';
   nodes.profileGroup.onchange();

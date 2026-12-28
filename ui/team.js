@@ -26,13 +26,14 @@ function aggregate(data,period,scope,group=''){
   const bucket=date=>monthly?date.slice(0,7):date;
   for(let t=Date.parse(period.start);t<=Date.parse(period.to);t+=DAY)trend.set(bucket(iso(t)),zero());
   const rows=data.members.map(login=>{
-    const totals=zero(),previous=zero(),byProject=[],byMonth=new Map(),active=new Set();
+    const totals=zero(),previous=zero(),lines=[0,0,0],byProject=[],byMonth=new Map(),active=new Set();
     for(const project of projects){
       let commits=0;
       for(const [date,values] of Object.entries(project.days[login]||{})){
         if(date<period.from||date>period.to)continue;
         if(date<period.start){add(previous,values);continue}
         add(totals,values);
+        add(lines,project.lines?.[login]?.[date]||[0,0,values[0]]);
         add(trend.get(bucket(date)),values);
         commits+=values[0];
         const m=months[Number(date.slice(5,7))-1];
@@ -42,7 +43,7 @@ function aggregate(data,period,scope,group=''){
       byProject.push([project.name,commits]);
     }
     add(overall,totals);add(before,previous);
-    return {login,totals,previous,byProject,active:active.size,peak:leaders([...byMonth]),main:leaders(byProject)};
+    return {login,totals,previous,lines,byProject,active:active.size,peak:leaders([...byMonth]),main:leaders(byProject)};
   });
   return {projects,rows,overall,before,trend};
 }
@@ -57,6 +58,7 @@ function delta(n,old){
   const diff=n-old;
   return (diff>0?'+':'')+diff+(old?' ('+(diff>0?'+':'')+Math.round(diff*100/old)+'%)':'');
 }
+let loadingLines=false;
 let monitoring=false,data,period,summary,scheduled,request=0,controller;
 const tables=[];
 function makeTable(id,headers,rows,highlight=false){
@@ -133,9 +135,17 @@ function render(){
   tables.length=0;
   $('matrixTitle').textContent=monitoring?'Динамика участников':'Участники команды';
   $('matrixNote').textContent=monitoring?'Изменение числа коммитов к периоду '+period.from+' — '+period.previousEnd:'Основной проект и пиковый месяц определены по числу коммитов';
-  const headers=monitoring?['Участник','Коммиты','Ранее','Изменение','Активных дней','Создал MR','Слил MR','Закрыл MR']:
-    ['Участник','Коммиты','Основной проект','Пиковый месяц','Активных дней','Создал MR','Слил MR','Закрыл MR'];
-  makeTable('people',headers,rows.map(r=>[r.login,r.totals[0],...(monitoring?[r.previous[0],delta(r.totals[0],r.previous[0])]:[r.main,r.peak]),r.active,...r.totals.slice(1)]));
+  const missingStats=!loadingLines&&rows.reduce((sum,r)=>sum+r.lines[2],0);
+  const headers=['Участник','Коммиты',...(monitoring?['Ранее','Изменение']:[]),
+    'Добавлено строк','Удалено строк',...(missingStats?['Коммитов без статистики строк']:[]),
+    ...(monitoring?[]:['Основной проект','Пиковый месяц']),'Активных дней','Создал MR','Слил MR','Закрыл MR'];
+  makeTable('people',headers,rows.map(r=>{
+    const [added,deleted,missing]=r.lines;
+    const unavailable=missing>0&&missing===r.totals[0];
+    return [r.login,r.totals[0],...(monitoring?[r.previous[0],delta(r.totals[0],r.previous[0])]:[]),
+      ...(loadingLines&&r.totals[0]?['…','…']:unavailable?['—','—']:[added,deleted]),...(missingStats?[missing]:[]),
+      ...(monitoring?[]:[r.main,r.peak]),r.active,...r.totals.slice(1)];
+  }));
   makeTable('projects',['Участник',...projects.map(p=>p.name),'Всего'],rows.map(r=>[r.login,...r.byProject.map(([,n])=>n),r.totals[0]]),true);
   tables.push([['Период',...titles],...[...summary.trend].map(([k,v])=>[k,...v])]);
   const missing=projects.reduce((n,p)=>n+p.unmatched,0);
@@ -146,17 +156,18 @@ function render(){
   const incomplete=projects.reduce((n,p)=>n+(p.incompleteMrs||0),0);
   summary.incompleteMrs=incomplete;
   const warnings=[];
+  if(missingStats)warnings.push('Строки подсчитаны частично. Коммитов без статистики строк: '+missingStats+'.');
   if(data.skipped?.length)warnings.push('Неполный отчёт. Исключены проекты: '+data.skipped.join(' / '));
   if(incomplete)warnings.push('Не удалось полностью загрузить коммиты для '+incomplete+' MR. Часть коммитов может отсутствовать.');
   $('error').textContent=warnings.join(' ');
   $('error').hidden=!warnings.length;
   $('report').hidden=false;
-  $('export').disabled=exporting;
+  $('export').disabled=exporting||loadingLines;
 }
 function schedule(){
   clearTimeout(scheduled);
   const minutes=Number($('auto').value);
-  if(view.active&&monitoring&&minutes)scheduled=setTimeout(()=>{
+  if(!loadingLines&&view.active&&monitoring&&minutes)scheduled=setTimeout(()=>{
     refresh();
   },minutes*60000);
 }
@@ -339,6 +350,7 @@ $('rosterForm').onsubmit=e=>{
 let rolling=true;
 async function refresh(reuse=false){
   clearTimeout(scheduled);
+  loadingLines=false;
   const id=++request;
   controller?.abort();
   controller=new AbortController();
@@ -353,7 +365,7 @@ async function refresh(reuse=false){
     if(rolling)$('end').value=today();
     if(monitoring&&!$('end').checkValidity())throw Error('Проверьте конечную дату');
     const next=range($('year').value,monitoring?Number($('windowSize').value):0,$('end').value);
-    const query=new URLSearchParams({from:next.from,to:next.to}).toString();
+    const query=new URLSearchParams({from:next.from,to:next.to,lines:'lazy'}).toString();
     const host=await teamHost();
     if(id!==request)return;
     rosterKey=host?'gitpulse-roster:'+host:null;
@@ -389,7 +401,20 @@ async function refresh(reuse=false){
     projectGroups.populate(data.projects,group.value,scope,scope.value,true);
     $('connection').textContent=data.demo?'Демо · Подключить GitLab':'GitLab';
     $('status').textContent=period.start+' — '+period.to+' · Участников: '+data.members.length+' · Обновлено в '+new Date(time).toLocaleTimeString('ru-RU');
+    const pending=data.projects.filter(p=>p.lineJobs?.length);
+    loadingLines=pending.length>0;
     render();
+    if(loadingLines){
+      const status=$('status').textContent;
+      $('refresh').disabled=false;
+      await loadLines(pending,period,controller.signal,(done,total)=>{
+        $('status').textContent=status+' · Загружаем строки '+done+' из '+total;
+      });
+      if(id!==request)return;
+      loadingLines=false;
+      $('status').textContent=status;
+      render();
+    }
   }catch(e){
     if(id!==request)return;
     $('status').textContent='Отчёт недоступен';
@@ -413,7 +438,7 @@ function csv(value){
 }
 let exporting=false;
 $('export').onclick=async()=>{
-  if(exporting)return;
+  if(exporting||loadingLines)return;
   const status=$('exportStatus');
   status.hidden=false;
   status.classList.remove('failed');
@@ -449,7 +474,7 @@ $('export').onclick=async()=>{
     status.textContent='Ошибка экспорта · '+(error.message||String(error));
   }finally{
     exporting=false;
-    $('export').disabled=$('report').hidden;
+    $('export').disabled=loadingLines||$('report').hidden;
   }
 };
 const year=Number(today().slice(0,4));

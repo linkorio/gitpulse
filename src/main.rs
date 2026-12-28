@@ -201,6 +201,7 @@ async fn handle(mut socket: TcpStream, source: &Option<Source>) -> io::Result<()
         "/" | "/index.html" => ("text/html", include_str!("../ui/index.html")),
         "/person.html" => ("text/html", include_str!("../ui/person.html")),
         "/team.js" => ("text/javascript", include_str!("../ui/team.js")),
+        "/lines.js" => ("text/javascript", include_str!("../ui/lines.js")),
         "/groups.js" => ("text/javascript", include_str!("../ui/groups.js")),
         "/navigation.js" => ("text/javascript", include_str!("../ui/navigation.js")),
         "/theme.js" => ("text/javascript", include_str!("../ui/theme.js")),
@@ -236,9 +237,11 @@ async fn handle(mut socket: TcpStream, source: &Option<Source>) -> io::Result<()
         "/calendar.js" => ("text/javascript", include_str!("../ui/calendar.js")),
         "/project.html" => ("text/html", include_str!("../ui/project.html")),
         "/activity.js" => ("text/javascript", include_str!("../ui/activity.js")),
-        "/api/activity" | "/api/team" => {
+        "/api/activity" | "/api/team" | "/api/lines" => {
             let result = timeout(Duration::from_secs(120), async {
-                if route == "/api/team" {
+                if route == "/api/lines" {
+                    gitpulse::lines(source, query).await
+                } else if route == "/api/team" {
                     gitpulse::team_report(source, query, std::path::Path::new("team.json"), roster)
                         .await
                 } else {
