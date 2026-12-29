@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const script=new vm.Script(fs.readFileSync('ui/team.js','utf8')+'\n'+fs.readFileSync('ui/connection.js','utf8')+'\ngitLabFetch;');
 
 async function check(desktop){
-  let saved=null, last, fail=false, sessions=[];
+  let saved=null, last, fail=false, sessions=[],action,forgotten;
   function setSessions(list){
     sessions=list;
     saved=list[0]||null;
@@ -27,6 +27,7 @@ async function check(desktop){
   };
   const core={async invoke(name,args){
     if(name==='connection_settings')return sessions;
+    if(name==='forget_credentials'){forgotten=args.host;return}
     if(name==='switch_connection'){
       setSessions([sessions.find(s=>s.host===args.host),...sessions.filter(s=>s.host!==args.host)]);
       return;
@@ -34,6 +35,8 @@ async function check(desktop){
     if(name==='save_settings'){exported=args.text;return 'settings.json'}
     if(name==='disconnect'){if(fail)throw Error();assert.equal(args.host,saved.host);setSessions(sessions.slice(1));return}
     assert.equal(name,'connect');
+    action=args.storage;
+    if(action==='reuse')assert.equal(args.token,'');
     seenAuth=args.proxyAuth;
     last=args.proxy;
     if(fail)throw 'Ошибка подключения';
@@ -54,7 +57,7 @@ async function check(desktop){
     const picker={replaceChildren(){},add(){}},add={},address={focus(){}},secret={},fields={},disconnect={},forget={},message={};
     const backup={},file={},back={focus(){}},clear={},warning={},credentials={},panel={};
     const controls={
-      proxyUser:{value:''},proxyPassword:{value:''},
+      remember:{checked:false},passphrase:{value:''},proxyUser:{value:''},proxyPassword:{value:''},
       useProxy:{checked:false},protocol:{value:'socks5h'},proxyHost:{value:'127.0.0.1',focus(){}},
       port:{valueAsNumber:1080},dns:{checked:true,parentElement:{}}
     };
@@ -69,13 +72,13 @@ async function check(desktop){
     class TestURL extends URL{
       static createObjectURL(blob){exported=blob.text();return 'blob:test'}
     }
-    const request=script.runInNewContext({tr:text=>text,i18n:{locale:'ru-RU',template(){},error:text=>text},window:desktop?{__TAURI__:{core}}:{},document,
+    const request=script.runInNewContext({tr:text=>text,i18n:{locale:'ru-RU',template(){},error:text=>text},window:desktop?{__TAURI__:{core}}:{crypto:require('node:crypto').webcrypto},document,TextEncoder,TextDecoder,
       localStorage,sessionStorage,location:{reload(){}},fetch,URL:TestURL,Option:class{},Blob,setTimeout:()=>{}});
     await Promise.resolve();
     await Promise.resolve();
-    const submit=(url='https://gitlab.invalid')=>{
+    const submit=(url='https://gitlab.invalid',token='test')=>{
       address.value=url;
-      secret.value='test';
+      secret.value=token;
       return form.onsubmit({preventDefault(){}});
     };
     return {...controls,picker,add,backup,file,back,clear,warning,address,secret,forget,fields,panel,submit,disconnect,message,request};
@@ -226,5 +229,64 @@ async function check(desktop){
   store.set(defaults,'broken');
   ui=await load();
   assert.equal(ui.address.value,'');
+  ui.remember.checked=true;
+  ui.remember.onchange();
+  const pass='demo-passphrase';
+  if(!desktop)ui.passphrase.value=pass;
+  ui.useProxy.checked=true;
+  ui.proxyUser.value='demo-user';
+  ui.proxyPassword.value='demo-password';
+  await ui.submit(a);
+  assert.equal(action,desktop?'save':undefined);
+  assert.doesNotMatch(store.get(defaults),/test|demo-user|demo-password|demo-passphrase/);
+  assert.equal(ui.passphrase.value,'');
+  setSessions([]);
+  ui=await load();
+  assert.equal(ui.remember.checked,true);
+  assert.ok(!ui.secret.value&&!ui.proxyPassword.value&&!ui.proxyUser.value);
+  if(desktop){
+    assert.equal(ui.secret.required,false);
+    await ui.submit(a,'');
+    assert.equal(action,'reuse');
+    assert.equal(seenAuth,undefined);
+    ui=await load();
+    ui.remember.checked=false;
+    ui.remember.onchange();
+    fail=true;
+    await ui.submit(a);
+    assert.equal(action,'forget');
+    assert.ok(JSON.parse(store.get(defaults)).remembered);
+    fail=false;
+    await ui.submit(a);
+    assert.ok(!JSON.parse(store.get(defaults)).remembered);
+    ui=await load();
+    ui.remember.checked=true;
+    await ui.submit(a);
+    ui=await load();
+    await ui.forget.onclick();
+    assert.equal(forgotten,a);
+    assert.ok(!store.has(defaults));
+  }else{
+    const original=store.get(defaults);
+    assert.ok(JSON.parse(original).encrypted.data.length>0);
+    ui.passphrase.value='wrong-passphrase';
+    await ui.submit(a,'');
+    assert.match(ui.message.textContent,/пароль GitPulse/);
+    assert.equal(saved,null);
+    ui.passphrase.value=pass;
+    ui.proxyHost.value='other.invalid';
+    await ui.submit(a,'');
+    assert.equal(saved,null);
+    assert.equal(store.get(defaults),original);
+    ui.proxyHost.value='127.0.0.1';
+    await ui.submit(a,'');
+    assert.equal(saved.token,'test');
+    assert.deepEqual(seenAuth,['demo-user','demo-password']);
+    assert.equal(store.get(defaults),original);
+    ui=await load();
+    ui.disconnect.onclick();
+    await ui.clear.onclick();
+    assert.ok(!store.has(defaults));
+  }
 }
 Promise.all([check(false),check(true)]).then(()=>console.log('OK: web, Tauri'));

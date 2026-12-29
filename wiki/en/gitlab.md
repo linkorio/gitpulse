@@ -10,7 +10,13 @@ Click **Connect to GitLab** in any section. Enter a trusted URL such as `https:/
 
 After a successful connection the URL and proxy settings are saved in `localStorage`. Check the prefilled URL before entering a token. Saved settings alone do not connect. Tauri, browser profiles, addresses and ports have separate storage. The `--desktop` window uses a browser profile.
 
-The token stays in Tauri process memory or the tab’s `sessionStorage`. The browser sends it to the local app in API request headers. There is no server database. Browsers can restore sessions with tabs. On shared devices disconnect each server in every tab before leaving.
+Enable **Remember token and proxy credentials** in the desktop app to save verified credentials in Windows Credential Manager, macOS Keychain or Linux Secret Service. Leave this off on shared devices.
+
+The same checkbox in the browser enables encrypted storage in `localStorage`. Choose a separate GitPulse password of at least 12 characters. You can save it in a password manager. Use the same browser profile, address and port next time. Forgotten passwords cannot be recovered. Enter the token and proxy credentials again to set a new password.
+
+After restarting, select the saved server, leave the token and proxy credentials blank, enter only the GitPulse password in the web version and click **Connect**. Enter all credentials again when changing the token or proxy. **Forget URL and proxy**, confirmed disconnection or a successful reconnection with the option unchecked removes the saved entry. Forget each server before uninstalling.
+
+By default the token stays in Tauri process memory or the tab’s `sessionStorage`. The browser sends it to the local app in API request headers. There is no server database. Browsers can restore sessions with tabs. On shared devices disconnect each server in every tab before leaving.
 
 You can supply environment variables at startup. Form settings take precedence and ignore the project ID from the environment.
 
@@ -25,7 +31,7 @@ If the default is missing or unavailable, the overview picks the first full proj
 ### Multiple servers and teams
 
 1. In **Settings → GitLab connection** choose **+ Connect another GitLab**. Enter a URL, token and optional proxy. Each URL including its subpath has one connection. Signing in again for the same URL replaces the token.
-2. Select a connected server under **GitLab servers**. The window reloads and shows the active server in the header. Other servers stay connected. A saved URL without a session requires a token.
+2. Select a connected server under **GitLab servers**. The window reloads and shows the active server in the header. Other servers stay connected. Enter the token again unless it was remembered.
 3. In **Team**, open **Settings → Team members**. Name and save your first team. Reopen the form and choose **+ New team** for the next one. Switch teams in report filters. Edit the name and apply to rename a team. Existing single rosters appear as **Default**.
 4. **Reset team** removes only the selected team. If none remain, the shared `team.json` file applies when present. Use form rosters to keep separate lists for each server.
 
@@ -38,9 +44,9 @@ Both versions support proxy setup without a terminal. Leave **Use proxy** unchec
 3. Choose SOCKS5, HTTP or HTTPS. Enter the address without a scheme and the port separately. Local SOCKS5 defaults are `127.0.0.1` and `1080`. Keep **Resolve DNS through the proxy** enabled for internal domains. If authentication is required, enter both **Proxy username** and **Proxy password**. Otherwise leave both blank.
 4. Click **Connect** to verify access through the proxy. The previous connection survives a failed check.
 
-GitPulse supports Basic authentication for HTTP and HTTPS and username/password authentication for SOCKS5. HTTP and SOCKS5 do not encrypt the password. Use an HTTPS proxy or a secure tunnel to the proxy. Re-enter credentials when reconnecting. Keep them out of the URL and `GITPULSE_PROXY`.
+GitPulse supports Basic authentication for HTTP and HTTPS and username/password authentication for SOCKS5. HTTP and SOCKS5 do not encrypt the password. Use an HTTPS proxy or a secure tunnel to the proxy. Re-enter credentials unless remembered. Keep them out of the URL and `GITPULSE_PROXY`.
 
-Reopen the form and re-enter your token to change settings. Clear the checkbox and reconnect to restore startup defaults. Connecting successfully without a form proxy removes the previously saved proxy.
+Reopen the form and re-enter your token to change settings. Clear **Use proxy** and reconnect to restore startup defaults. Connecting successfully without a form proxy removes the previously saved proxy.
 
 #### Environment variable
 

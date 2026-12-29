@@ -25,7 +25,7 @@ The web server accepts `GET` at `127.0.0.1:3000` or `3001`. Tauri uses `window._
 
 | Web route | Tauri command | Result |
 |---|---|---|
-| `/api/connect` | `connect({host, token, proxy, proxyAuth})` | Optional session proxy URL. Verifies `/api/v4/user`. Web returns `{}`. Tauri changes source after success |
+| `/api/connect` | `connect({host, token, proxy, proxyAuth, storage})` | Optional session proxy URL. Verifies `/api/v4/user`. Web returns `{}`. Tauri changes source after success |
 | `/api/projects` | `projects` | `demo` and `projects` with `id`, `name`, `group` |
 | `/api/dashboard?project=1` | `dashboard({project})` | Optional numeric ID. Returns `projectId`, `project`, `mrs`, `issues`, `pipes`, `demo` |
 | `/api/activity?from=2025-01-01&to=2025-01-31` | `activity({query})` | Optional `user`, `email`, `group` (path or `/` for personal projects), `project` (ID). Defaults to all projects. Returns `user`, `project` (scope), `projectCount`, `skipped`, `days`, `hasEmail`, `demo` |
@@ -45,7 +45,7 @@ Project `unmatchedAuthors` lists `{email, names, commits}` for addresses outside
 
 Form rosters use POST to the same route with `application/json` up to 1 MiB in `team.json` format. Tauri receives the object as `roster`. GET or an empty argument uses the file. With no roster or file, live mode returns `{"demo":false,"needsTeam":true}`. Keep request bodies out of logs.
 
-Only Tauri provides `connection_settings` (URLs and proxies without tokens, active first), `switch_connection({host})`, `disconnect({host})`, `save_settings({text})` for JSON and `save_csv({name, text})`. Browser `POST /api/disconnect` requires form headers and clears the cache for the given URL and token. On success the UI removes only this server from `gitpulse-connection` in `sessionStorage`. Browser export uses Blob. Form sessions send `X-GitLab-Host` and `X-GitLab-Token` together with optional `X-GitLab-Proxy` and `X-GitLab-Proxy-Auth` (`proxyAuth`, an ASCII-escaped JSON pair of username and password, only with an explicit proxy) on API requests. Each request creates its own source. Without headers startup configuration or demo applies. Incomplete pairs, a proxy alone and duplicate headers are rejected. Keep headers out of debug logs.
+Only Tauri provides `connection_settings` (URLs and proxies without tokens, active first), `switch_connection({host})`, `disconnect({host, remembered})`, `forget_credentials({host})`, `save_settings({text})` for JSON and `save_csv({name, text})`. Browser `POST /api/disconnect` requires form headers and clears the cache for the given URL and token. On success the UI removes only this server from `gitpulse-connection` in `sessionStorage`. Browser export uses Blob. Form sessions send `X-GitLab-Host` and `X-GitLab-Token` together with optional `X-GitLab-Proxy` and `X-GitLab-Proxy-Auth` (`proxyAuth`, an ASCII-escaped JSON pair of username and password, only with an explicit proxy) on API requests. Each request creates its own source. Without headers startup configuration or demo applies. Incomplete pairs, a proxy alone and duplicate headers are rejected. Keep headers out of debug logs.
 
 Web application errors return 400 or 502 with `error`. Rejected HTTP requests can return plain text such as 403. Handle rejected promises in Tauri. Check `skipped` even on 200.
 
@@ -56,6 +56,10 @@ The [report cache](operations.md#report-cache) uses SHA-256 of API URL and token
 Team and Profile share `cached_scan` in [activity.rs](../../src/activity.rs). After repository history, it reads MR commits by project-local `iid` with pagination. Up to three projects and two MR histories per project run concurrently. `mrOnly` and `incompleteMrs` count credited MR-only commits and MRs with incomplete history across Profile or per Team project.
 
 Run `node tests/navigation.cjs` to check repeat visits, history and catalog loading in both modes. Switch sections during and after loading. Check filters, Team project links and browser Back.
+
+The browser protects saved credentials with Web Crypto (AES-GCM and PBKDF2-SHA-256 with 600,000 iterations). The GitLab and proxy URLs are authenticated additional data. The separate password stays in the form and is never sent over HTTP.
+
+Only Tauri uses the [system password manager](../../desktop/src/vault.rs). The optional `storage` argument to `connect` accepts `save`, `reuse` or `forget`. Omit it for memory-only use. Test with dummy credentials using `cargo test --locked --manifest-path desktop/Cargo.toml system_vault_round_trip -- --ignored`.
 
 Run `node tests/connection.cjs` for simulated proxy and direct connections across transports without GitLab. Open a new tab or restart Tauri. Verify restored URL and proxy and an empty token field. Check roster restoration for the same server and a separate list for another.
 

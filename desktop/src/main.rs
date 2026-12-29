@@ -1,9 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod export;
+mod vault;
 use export::{save_csv, save_settings};
 use gitpulse::Source;
 use std::sync::{Arc, Mutex};
+use vault::Credentials;
 
 #[derive(Default)]
 struct Connection {
@@ -38,17 +40,28 @@ impl Connection {
         Ok(())
     }
 
-    fn remove(&self, host: &str) -> Result<(), String> {
+    fn remove(&self, host: &str, remembered: bool) -> Result<(), String> {
         let mut sessions = self.sessions.lock().unwrap();
         let client = sessions
             .first()
             .and_then(|s| s.as_ref().as_ref())
             .filter(|s| s.host() == host)
             .ok_or("Подключение изменилось. Обновите окно.")?;
+        if remembered {
+            vault::forget(host)?;
+        }
         client.clear_history()?;
         sessions.remove(0);
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum StorageAction {
+    Save,
+    Reuse,
+    Forget,
 }
 
 #[tauri::command]
@@ -58,9 +71,30 @@ async fn connect(
     token: String,
     proxy: Option<String>,
     proxy_auth: Option<[String; 2]>,
+    storage: Option<StorageAction>,
 ) -> Result<(), String> {
-    let candidate = Source::with_proxy_auth(&host, &token, None, proxy.as_deref(), proxy_auth)?;
+    let data = match storage {
+        Some(StorageAction::Reuse) => Credentials::load(&host, proxy.as_deref())?,
+        _ => Credentials {
+            host,
+            token,
+            proxy,
+            proxy_auth,
+        },
+    };
+    let candidate = Source::with_proxy_auth(
+        &data.host,
+        &data.token,
+        None,
+        data.proxy.as_deref(),
+        data.proxy_auth.clone(),
+    )?;
     candidate.verify().await?;
+    match storage {
+        Some(StorageAction::Save) => data.save()?,
+        Some(StorageAction::Forget) => vault::forget(&data.host)?,
+        _ => (),
+    }
     source.activate(candidate);
     Ok(())
 }
@@ -92,8 +126,17 @@ fn team_host(source: tauri::State<'_, Connection>) -> Option<String> {
 }
 
 #[tauri::command]
-fn disconnect(source: tauri::State<'_, Connection>, host: String) -> Result<(), String> {
-    source.remove(&host)
+fn disconnect(
+    source: tauri::State<'_, Connection>,
+    host: String,
+    remembered: bool,
+) -> Result<(), String> {
+    source.remove(&host, remembered)
+}
+
+#[tauri::command]
+fn forget_credentials(host: String) -> Result<(), String> {
+    vault::forget(&host)
 }
 
 #[test]
@@ -108,8 +151,8 @@ fn disconnect_only_selected_server() {
     let retained = state.current();
     assert!(state.select("https://other.invalid").is_err());
     state.select(b).unwrap();
-    assert!(state.remove(a).is_err());
-    state.remove(b).unwrap();
+    assert!(state.remove(a, false).is_err());
+    state.remove(b, false).unwrap();
     assert!(Arc::ptr_eq(&retained, &state.current()));
     assert!(state.select(b).is_err());
 }
@@ -196,6 +239,7 @@ fn main() {
             save_settings,
             connect,
             disconnect,
+            forget_credentials,
             connection_settings,
             switch_connection,
             team_host,

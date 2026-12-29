@@ -13,7 +13,7 @@ for platform in macOS Linux; do
   cp ui/{activity,app,calendar,connection,groups,i18n,lines,navigation,team,theme}.js "$base/ui/"
   cp ui/{index,person,project}.html ui/demo.json ui/style.css "$base/ui/"
   cp desktop/{Cargo.toml,Cargo.lock,tauri.conf.json,build.rs} "$base/desktop/"
-  cp desktop/src/{main,export}.rs "$base/desktop/src/"
+  cp desktop/src/{main,export,vault}.rs "$base/desktop/src/"
   cp desktop/icons/icon.{png,ico,icns} "$base/desktop/icons/"
   cp installer/unix/INSTALL{,.en}.md "$base/"
   launcher=Install.command

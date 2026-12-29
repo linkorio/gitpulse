@@ -10,10 +10,10 @@
 
 | Data | Location and lifetime |
 |---|---|
-| Tauri form connection | Process memory until disconnection or exit. Pending requests can finish with the previous source |
+| Tauri form connection | Process memory until disconnection or exit by default. [Remembered credentials](gitlab.md) persist in the system password manager. Pending requests can finish with the previous source |
 | Browser form connection | `gitpulse-connection` in tab `sessionStorage`, including the token. Browsers can restore tabs. Click **Disconnect** before closing |
 | Startup connection | Process environment. Restart to change |
-| Form URL and proxy | `gitpulse-connection-defaults` in `localStorage` without a token. **Forget URL and proxy** removes it |
+| Form URL and proxy | `gitpulse-connection-defaults` in `localStorage` without a plaintext token. Remembered web credentials are stored here in encrypted form. **Forget URL and proxy** removes it |
 | Form roster | `gitpulse-roster:<GitLab URL>` in `localStorage`. **Reset team** removes only the selected team for this URL |
 | Team file | Tauri [settings directory](install.md#team-settings), then working directory if missing. The web server checks only the working directory |
 | Language, theme and project | App or site `localStorage` keys `gitpulse-language`, `gitpulse-theme`, `gitpulse-layout`, `gitpulse-project-true` and `gitpulse-project:<GitLab URL>`. Without a new layout, GitPulse reads the active dashboard from `gitpulse-v1`. The old key remains for rollback. Each server has its own last project |

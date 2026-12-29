@@ -22,10 +22,10 @@ const gitLabFetch=(()=>{
       </label>
       <button type="button" class="add-server" hidden>+ Подключить ещё один GitLab</button>
       <label>Адрес GitLab
-        <input type="url" required autofocus placeholder="https://gitlab.example.com" maxlength="2048" spellcheck="false">
+        <input type="url" required autofocus autocomplete="off" placeholder="https://gitlab.example.com" maxlength="2048" spellcheck="false">
       </label>
       <label>Токен API с правом read_api
-        <input type="password" required autocomplete="off" maxlength="1024" spellcheck="false">
+        <input type="password" required autocomplete="new-password" maxlength="1024" spellcheck="false">
       </label>
       <div class="proxy">
         <label class="setting">Использовать прокси<input type="checkbox" name="useProxy" aria-controls="proxy-fields"></label>
@@ -54,7 +54,11 @@ const gitLabFetch=(()=>{
           </div>
         </div>
       </div>
-      <small>Адреса сохраняются на устройстве. Токен GitLab, логин и пароль прокси используются только в этом сеансе.</small>
+      <label class="setting remember" hidden>Запомнить токен и данные входа на прокси<input type="checkbox" name="remember"></label>
+      <label class="unlock" hidden>Пароль для сохранённых данных GitPulse
+        <input type="password" name="passphrase" autocomplete="new-password" minlength="12" disabled>
+      </label>
+      <small class="storage-hint">Адреса сохраняются на устройстве. Токен GitLab, логин и пароль прокси используются только в этом сеансе.</small>
       <button type="button" class="forget" hidden>Забыть адрес и прокси</button>
       <input type="file" accept=".json,application/json" hidden>
       <button type="button" class="restore">Импорт настроек</button>
@@ -82,6 +86,50 @@ const gitLabFetch=(()=>{
   const form=dialog.querySelector('form');
   const [address,secret]=form.querySelectorAll('input');
   const {useProxy,protocol,proxyHost,port,dns,proxyUser,proxyPassword}=form.elements;
+  const {remember,passphrase}=form.elements;
+  const unlock=form.querySelector('.unlock');
+  const hint=form.querySelector('.storage-hint');
+  const canRemember=!!desktop||!!window.crypto?.subtle;
+  form.querySelector('.remember').hidden=!canRemember;
+  function savedEntry(host){
+    return readList(localStorage,defaultsKey).find(s=>s.host===host);
+  }
+  function isRemembered(host){
+    const saved=savedEntry(host);
+    return canRemember && (desktop?saved?.remembered===true:saved?.encrypted?.version===1);
+  }
+  function canReuse(){
+    return remember.checked&&!imported&&address.value===selected?.host&&isRemembered(selected.host);
+  }
+  function updateHint(){
+    if(!canRemember)return;
+    const reuse=canReuse();
+    secret.required=!reuse;
+    unlock.hidden=passphrase.disabled=!!desktop||!remember.checked;
+    passphrase.required=!unlock.hidden;
+    passphrase.autocomplete=reuse?'current-password':'new-password';
+    if(unlock.hidden)passphrase.value='';
+    if(!unlock.hidden){
+      hint.textContent=reuse
+        ?tr('Введите пароль GitPulse и оставьте токен и данные прокси пустыми. Для замены введите все данные заново.')
+        :tr('Придумайте отдельный пароль от 12 символов для шифрования в этом браузере. Восстановить его нельзя.');
+      return;
+    }
+    if(!remember.checked&&!isRemembered(address.value)){
+      hint.textContent=tr('Адреса сохраняются на устройстве. Токен GitLab, логин и пароль прокси используются только в этом сеансе.');
+      return;
+    }
+    hint.textContent=tr(reuse
+      ?'Оставьте поля входа пустыми для подключения с сохранёнными данными. Для замены введите все данные заново.'
+      :remember.checked?'После проверки данные будут сохранены в системном хранилище паролей.'
+      :'Токен и данные входа на прокси действуют только в этом сеансе. После подключения сохранённые данные входа будут удалены.');
+  }
+  remember.onchange=updateHint;
+  address.oninput=()=>{
+    clearProxyAuth();
+    if(selected){secret.value='';remember.checked=false}
+    updateHint();
+  };
   function clearProxyAuth(){proxyUser.value=proxyPassword.value=''}
   proxyHost.oninput=port.oninput=clearProxyAuth;
   const fields=form.querySelector('fieldset');
@@ -135,9 +183,33 @@ const gitLabFetch=(()=>{
     if(!entries.length)storage.removeItem(k);
     else storage.setItem(k,JSON.stringify(entries.length===1?entries[0]:entries));
   }
-  function rememberServer({host,proxy}){
+  // Пароль и ключ существуют только на время операции. Адрес и прокси
+  // входят в проверяемые данные, чтобы подмена настроек не перенаправила токен.
+  async function webCredentials(candidate,encrypted){
+    const {host,proxy,token,proxyAuth}=candidate;
+    const enc=new TextEncoder();
+    const {subtle}=window.crypto;
+    const salt=encrypted?Uint8Array.from(encrypted.salt):window.crypto.getRandomValues(new Uint8Array(16));
+    const iv=encrypted?Uint8Array.from(encrypted.iv):window.crypto.getRandomValues(new Uint8Array(12));
+    const base=await subtle.importKey('raw',enc.encode(passphrase.value),'PBKDF2',false,['deriveKey']);
+    const key=await subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:600000},
+      base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+    const params={name:'AES-GCM',iv,additionalData:enc.encode(JSON.stringify([1,host,proxy]))};
+    if(encrypted){
+      const bytes=await subtle.decrypt(params,key,Uint8Array.from(encrypted.data));
+      const saved=JSON.parse(new TextDecoder().decode(bytes));
+      candidate.token=saved.token;
+      if(saved.proxyAuth)candidate.proxyAuth=saved.proxyAuth;
+      return encrypted;
+    }
+    const bytes=await subtle.encrypt(params,key,enc.encode(JSON.stringify({token,proxyAuth})));
+    return {version:1,salt:[...salt],iv:[...iv],data:[...new Uint8Array(bytes)]};
+  }
+  function rememberServer({host,proxy,storage},encrypted){
     const others=readList(localStorage,defaultsKey).filter(s=>s.host!==host);
-    writeList(localStorage,defaultsKey,[{host,proxy},...others.map(({host,proxy})=>({host,proxy}))]);
+    const remembered=storage==='save'||storage==='reuse';
+    writeList(localStorage,defaultsKey,[{host,proxy,encrypted,remembered:remembered||undefined},
+      ...others.map(({host,proxy,remembered,encrypted})=>({host,proxy,remembered,encrypted}))]);
   }
   function forgetServer(host){
     writeList(localStorage,defaultsKey,readList(localStorage,defaultsKey).filter(s=>s.host!==host));
@@ -155,6 +227,9 @@ const gitLabFetch=(()=>{
     preview.hidden=true;
     message.textContent='';
     fill(server||{});
+    passphrase.value='';
+    remember.checked=isRemembered(server?.host);
+    updateHint();
     picker.value=server?.host||'';
     address.readOnly=current;
     disconnect.hidden=backup.hidden=!current;
@@ -221,8 +296,10 @@ const gitLabFetch=(()=>{
   }
   render().catch(()=>{disconnect.hidden=true});
   forget.onclick=async()=>{
+    const host=selected.host;
     try{
-      forgetServer(selected.host);
+      if(isRemembered(host))await desktop.invoke('forget_credentials',{host});
+      forgetServer(host);
       imported=null;
       preview.hidden=true;
       form.reset();
@@ -273,6 +350,8 @@ const gitLabFetch=(()=>{
     imported=null;
     preview.hidden=true;
     fill(selected||{});
+    remember.checked=false;
+    updateHint();
     submit.disabled=picker.disabled=add.disabled=restore.disabled=true;
     try{
       if(upload.size>8*1024*1024)throw Error();
@@ -308,7 +387,7 @@ const gitLabFetch=(()=>{
     if(!active||closing)return;
     closing=clear.disabled=back.disabled=backup.disabled=true;
     try{
-      if(desktop)await desktop.invoke('disconnect',{host:active.host});
+      if(desktop)await desktop.invoke('disconnect',{host:active.host,remembered:isRemembered(active.host)});
       else{
         const response=await fetch('/api/disconnect',{method:'POST',headers:headers(active),redirect:'error'});
         if(!response.ok)throw Error();
@@ -336,7 +415,13 @@ const gitLabFetch=(()=>{
       message.textContent=tr('Введите HTTPS-адрес GitLab без логина, пароля и параметров.');
       return;
     }
-    if(!/^[!-~]+$/.test(token)){
+    if(!desktop&&remember.checked&&passphrase.value&&
+       [token,proxyPassword.value].includes(passphrase.value)){
+      message.textContent=tr('Пароль GitPulse должен отличаться от токена и пароля прокси.');
+      return;
+    }
+    const reuse=!token&&canReuse();
+    if(!reuse&&!/^[!-~]+$/.test(token)){
       message.textContent=tr('Проверьте токен GitLab.');
       return;
     }
@@ -370,31 +455,52 @@ const gitLabFetch=(()=>{
         return;
       }
     }
+    if(reuse&&candidate.proxyAuth){
+      message.textContent=tr('Для замены данных прокси введите токен GitLab.');
+      return;
+    }
+    if(desktop){
+      if(remember.checked)candidate.storage=reuse?'reuse':'save';
+      else if(isRemembered(candidate.host))candidate.storage='forget';
+    }else if(remember.checked&&passphrase.value.length<12){
+      message.textContent=tr('Придумайте отдельный пароль от 12 символов для шифрования в этом браузере. Восстановить его нельзя.');
+      return;
+    }
     message.textContent=tr('Проверяем подключение…');
     for(const field of form.elements)field.disabled=true;
     try{
+      let encrypted;
       if(desktop)await desktop.invoke('connect',candidate);
       else{
+        if(remember.checked){
+          try{
+            encrypted=await webCredentials(candidate,reuse?savedEntry(candidate.host).encrypted:null);
+          }catch{
+            throw tr('Проверьте пароль GitPulse, адрес сервера и параметры прокси.');
+          }
+        }
         const result=await fetch('/api/connect',{headers:headers(candidate),redirect:'error'});
         if(!result.ok)throw (await result.json()).error;
         writeList(sessionStorage,key,[candidate,...sessions.filter(s=>s.host!==candidate.host)]);
       }
       try{
-        rememberServer(candidate);
+        rememberServer(candidate,encrypted);
         if(imported){
           const rosterKey='gitpulse-roster:'+candidate.host;
           saveTeams(rosterKey,imported.teams);
         }
       }catch{
-        window.alert(tr('Подключение установлено, но не все настройки удалось сохранить. Проверьте состав команды.'));
+        window.alert(tr('Подключение установлено, но не все настройки удалось сохранить. Проверьте данные входа и состав команды.'));
       }
       sessionStorage.removeItem('gitpulse-roster');
       secret.value='';
+      passphrase.value='';
       clearProxyAuth();
       reload();
     }catch(error){
       message.textContent=typeof error==='string'?i18n.error(error):tr('Не удалось подключиться. Проверьте соединение и настройки браузера.');
       for(const field of form.elements)field.disabled=false;
+      updateHint();
       showProxy();
     }
   };
