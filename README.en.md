@@ -58,4 +58,8 @@ Keep the [web version](wiki/en/start.md#web-version) on loopback. Check who can 
 
 [Build](wiki/en/start.md) · [Architecture and tests](wiki/en/development.md) · [Release guide](wiki/en/release.md) · [Contributor instructions](AGENTS.en.md)
 
+## License
+
+GitPulse is distributed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution and the original repository. Earlier builds retain the license they shipped with.
+
 [Русский](README.md)

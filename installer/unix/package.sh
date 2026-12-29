@@ -8,7 +8,7 @@ for platform in macOS Linux; do
   staging=$(mktemp -d "target/$folder.XXXXXXXX")
   base="$staging/$folder"
   mkdir -p "$base"/{ui,src,desktop/src,desktop/icons,installer/unix}
-  cp Cargo.toml Cargo.lock team.example.json "$base/"
+  cp Cargo.toml Cargo.lock LICENSE NOTICE team.example.json "$base/"
   cp src/{activity,cache,gitlab,lib,main,projects,team}.rs "$base/src/"
   cp ui/{activity,app,calendar,connection,groups,i18n,lines,navigation,team,theme}.js "$base/ui/"
   cp ui/{index,person,project}.html ui/demo.json ui/style.css "$base/ui/"

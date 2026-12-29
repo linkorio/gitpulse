@@ -17,9 +17,11 @@ Packages lack publisher certificates and Apple notarization. The system may warn
 
 ### Windows setup wizard
 
+Installers built from current sources place the [Apache License 2.0](../../LICENSE) and [attribution notice](../../NOTICE) in the application folder as `GitPulse-LICENSE.txt` and `GitPulse-NOTICE.txt`. For older builds, check the license in the installer.
+
 GitPulse needs WebView2 Runtime. Close GitPulse before updating. If migrating from the previous NSIS package, remove it first using Windows Installed apps.
 
-1. Choose Russian or English and click **Next**. Read the bundled [MIT license](../../LICENSE). Accept it to continue or choose **Cancel** to exit.
+1. Choose Russian or English and click **Next**. Read the bundled license. Accept it to continue or choose **Cancel** to exit.
 2. Select a writable folder. The default is `%LOCALAPPDATA%\Programs\GitPulse`. The wizard creates a Start menu entry. The desktop shortcut is optional.
 3. Review the choices, use **Back** to edit them and click **Install**.
 4. The final screen thanks you and offers to launch GitPulse. Clear **Launch GitPulse** to finish without starting the app. **Documentation on GitHub** opens the guide in your browser.

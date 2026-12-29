@@ -12,6 +12,10 @@
     "active": true,
     "targets": ["nsis", "dmg", "deb", "rpm"],
     "publisher": "Linkorio",
+    "resources": {
+      "../LICENSE": "GitPulse-LICENSE.txt",
+      "../NOTICE": "GitPulse-NOTICE.txt"
+    },
     "category": "DeveloperTool",
     "shortDescription": "GitLab project and team activity dashboard",
     "icon": ["icons/icon.png", "icons/icon.ico", "icons/icon.icns"],

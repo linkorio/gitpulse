@@ -2,7 +2,8 @@
 name = "gitpulse-desktop"
 version = "0.1.0"
 edition = "2024"
-authors = ["Linkorio"]
+license = "Apache-2.0"
+authors = ["Aleksey Tunyakin (@linkorio)"]
 description = "GitLab project and team activity dashboard"
 
 [build-dependencies]

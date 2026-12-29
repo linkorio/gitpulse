@@ -26,4 +26,6 @@ Add regression tests near changed logic. After UI changes check affected scenari
 
 Update README and Wiki alongside behavior. Verify relative links and commands. Report checks, errors and untested platforms. Publish releases and tags only when requested.
 
+Write commit subjects and bodies in English.
+
 [Русский](AGENTS.md)

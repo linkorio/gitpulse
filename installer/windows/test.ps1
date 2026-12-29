@@ -30,13 +30,15 @@ foreach ($lang in 'ru','en') {
     $start = Join-Path $dir 'Test Start/GitPulse.lnk'
     $shortcut = Join-Path $dir 'Test Desktop/GitPulse.lnk'
     if ((Get-FileHash $app).Hash -ne (Get-FileHash $payload).Hash) { throw 'Invalid payload' }
-    if ((Get-FileHash "$dir/GitPulse-LICENSE.txt").Hash -ne (Get-FileHash LICENSE).Hash) { throw 'License mismatch' }
+    foreach ($file in 'LICENSE','NOTICE') {
+        if ((Get-FileHash "$dir/GitPulse-$file.txt").Hash -ne (Get-FileHash $file).Hash) { throw "$file mismatch" }
+    }
     if (!(Test-Path $start) -or ((Test-Path $shortcut) -ne ($lang -eq 'ru'))) { throw 'Shortcut mismatch' }
     $marker = Join-Path $dir 'user-data.test'
     Set-Content -LiteralPath $marker -Value 'preserve'
     Invoke-GitPulseTestPackage $setup $options
     Invoke-GitPulseTestPackage (Join-Path $dir 'unins000.exe') ''
-    foreach ($item in $app,$start,$shortcut) {
+    foreach ($item in $app,$start,$shortcut,"$dir/GitPulse-LICENSE.txt","$dir/GitPulse-NOTICE.txt") {
         if (Test-Path $item) { throw "Uninstall left $item" }
     }
     if ((Get-Content -LiteralPath $marker) -ne 'preserve') { throw 'Lost user data' }

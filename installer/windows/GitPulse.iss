@@ -73,6 +73,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "{#Payload}"; DestDir: "{app}"; DestName: "{#Binary}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "GitPulse-LICENSE.txt"; Flags: ignoreversion
+Source: "..\..\NOTICE"; DestDir: "{app}"; DestName: "GitPulse-NOTICE.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{#Programs}\GitPulse"; Filename: "{app}\{#Binary}"; WorkingDir: "{app}"
